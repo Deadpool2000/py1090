@@ -1,0 +1,52 @@
+# Py1090 Example Configuration File
+
+[receiver]
+device_index = 0
+gain = 49.6               # Max tuner gain (use -10.0 for auto-gain)
+enable_agc = false
+freq = 1090000000
+sample_rate = 2000000     # 2000000 or 2400000 Hz
+ppm = 0
+sdr_backend = "auto"      # auto | ctypes | subprocess
+dcfilter = false
+
+[site]
+name = "PY1090 COMMAND"
+# Optional reference coordinates (commented out = auto-detect from airspace):
+# lat = 37.6213
+# lon = -122.3790
+max_range_nm = 300.0
+
+[decoder]
+fix_crc = true
+fix_two_bits = false
+no_crc_check = false
+modeac = false
+metric = false
+gnss = false
+
+[network]
+enabled = true
+bind_address = "0.0.0.0"
+raw_in_ports = [30001]
+raw_out_ports = [30002]
+sbs_out_ports = [30003]
+beast_in_ports = [30004, 30104]
+beast_out_ports = [30005]
+heartbeat_sec = 60
+verbatim = false
+forward_mlat = false
+
+[web]
+enabled = true
+port = 8080
+
+[tui]
+interactive = false
+mode = "tactical"         # tactical | classic
+rows = 22
+ttl_sec = 60.0
+
+[tactical]
+cpa_horiz_nm = 5.0
+cpa_vert_ft = 1000.0

@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="phosphor">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PY1090 // TACTICAL RADAR COMMAND</title>
+  <link rel="stylesheet" href="css/radar.css">
+</head>
+<body>
+  <div class="scanline-overlay" aria-hidden="true"></div>
+
+  <!-- TOP COMMAND HUD -->
+  <header class="hud-topbar">
+    <div class="brand-cluster">
+      <span class="radar-emblem">◈</span>
+      <div>
+        <div class="brand-title" id="site-name">PY1090 COMMAND</div>
+        <div class="brand-sub" id="source-label">INITIALIZING RECEIVER...</div>
+      </div>
+    </div>
+
+    <div class="kpi-strip">
+      <div class="kpi-box">
+        <span class="kpi-label">UTC ZULU</span>
+        <span class="kpi-value mono" id="zulu-clock">00:00:00Z</span>
+      </div>
+      <div class="kpi-box">
+        <span class="kpi-label">TRACKS</span>
+        <span class="kpi-value mono" id="kpi-tracks">0 / 0</span>
+      </div>
+      <div class="kpi-box">
+        <span class="kpi-label">MSG RATE</span>
+        <span class="kpi-value mono" id="kpi-rate">0.0/s</span>
+      </div>
+      <div class="kpi-box">
+        <span class="kpi-label">MAX RNG</span>
+        <span class="kpi-value mono" id="kpi-range">0.0 NM</span>
+      </div>
+      <div class="kpi-box">
+        <span class="kpi-label">NOISE</span>
+        <span class="kpi-value mono" id="kpi-noise">-55.0 dB</span>
+      </div>
+      <div class="kpi-box">
+        <span class="kpi-label">DATALINK</span>
+        <span class="kpi-value badge-live" id="link-badge">CONNECTING</span>
+      </div>
+    </div>
+
+    <div class="top-controls">
+      <select id="theme-select" class="hud-select" title="Display Phosphor Theme">
+        <option value="phosphor">PHOSPHOR GRN</option>
+        <option value="aegis">AEGIS CYAN</option>
+        <option value="amber">NORAD AMBER</option>
+        <option value="stealth">NIGHT STEALTH</option>
+      </select>
+      <button id="btn-units" class="hud-btn" title="Toggle Aviation / Metric Units">NM / FT</button>
+      <button id="btn-audio" class="hud-btn" title="Toggle Radar Sweep & Alert Audio">AUDIO: OFF</button>
+      <button id="btn-drawer" class="hud-btn active" title="Toggle RF & DF Telemetry Drawer">RF TELEM</button>
+      <button id="btn-reset-layout" class="hud-btn" title="Restore Default Panel Layout">⊞ LAYOUT</button>
+    </div>
+  </header>
+
+  <!-- ALERT TICKER -->
+  <div id="alert-banner" class="alert-banner hidden">
+    <span class="alert-pulse">▲</span>
+    <span id="alert-text">STANDBY</span>
+  </div>
+
+  <!-- MAIN 3-PANE TACTICAL WORKSPACE -->
+  <main class="tactical-workspace" id="workspace">
+    <!-- LEFT: TARGET TRACK TABLE -->
+    <aside class="panel panel-tracks" id="panel-tracks" data-comp="tracks">
+      <div class="panel-header">
+        <span>TRACK DESIGNATIONS</span>
+        <div class="header-actions">
+          <span class="mono dim" id="filtered-count">0</span>
+          <button class="win-btn" data-action="min" data-comp="tracks" title="Minimize Track Table">—</button>
+          <button class="win-btn" data-action="max" data-comp="tracks" title="Maximize Track Table">⛶</button>
+        </div>
+      </div>
+      <div class="minimized-rail" data-restore="tracks" title="Restore Track Designations">
+        <span class="rail-icon">+</span>
+        <span class="rail-text">TRACKS</span>
+      </div>
+      <div class="track-filters">
+        <input id="track-search" type="text" class="hud-input" placeholder="FILTER ICAO / CALL / SQK..." autocomplete="off">
+        <div class="chip-row">
+          <button class="chip active" data-filter="all">ALL</button>
+          <button class="chip" data-filter="mil">MIL</button>
+          <button class="chip" data-filter="emerg">EMERG</button>
+          <button class="chip" data-filter="air">AIR</button>
+          <button class="chip" data-filter="gnd">GND</button>
+        </div>
+        <div class="alt-filter-row">
+          <span class="dim">ALT BAND:</span>
+          <input id="alt-min" type="number" class="hud-input mini" value="0" step="1000" min="0" max="60000" title="Min Altitude (ft)">
+          <span class="dim">–</span>
+          <input id="alt-max" type="number" class="hud-input mini" value="60000" step="1000" min="0" max="60000" title="Max Altitude (ft)">
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="track-table">
+          <thead>
+            <tr>
+              <th data-sort="label">CALL / HEX</th>
+              <th data-sort="squawk">SQK</th>
+              <th data-sort="alt" class="num">ALT</th>
+              <th data-sort="speed" class="num">SPD</th>
+              <th data-sort="rng" class="num">RNG</th>
+              <th data-sort="rssi" class="num">SIG</th>
+            </tr>
+          </thead>
+          <tbody id="track-tbody"></tbody>
+        </table>
+      </div>
+    </aside>
+
+    <!-- CENTER: PPI RADAR SCOPE -->
+    <section class="scope-stage" id="panel-scope" data-comp="scope">
+      <div class="scope-win-controls">
+        <button class="win-btn" data-action="min" data-comp="scope" title="Minimize Map / Radar Scope">—</button>
+        <button class="win-btn" data-action="max" data-comp="scope" title="Maximize Map / Radar Scope">⛶</button>
+      </div>
+      <div class="minimized-rail" data-restore="scope" title="Restore Map / Radar Scope">
+        <span class="rail-icon">+</span>
+        <span class="rail-text">RADAR MAP</span>
+      </div>
+      <canvas id="radar-canvas"></canvas>
+
+      <!-- SCOPE OVERLAY CONTROLS (TOP LEFT) -->
+      <div class="scope-toolbar">
+        <select id="map-select" class="scope-select" title="Live Map Underlay">
+          <option value="dark">MAP: DARK TACTICAL</option>
+          <option value="osm">MAP: STREET / TOPO</option>
+          <option value="satellite">MAP: SATELLITE</option>
+          <option value="none">MAP: RADAR ONLY</option>
+        </select>
+        <button id="btn-sweep" class="scope-btn active" title="Toggle Rotating Radar Sweep">SWEEP</button>
+        <button id="btn-trails" class="scope-btn active" title="Cycle Flight Path Drawing (ALL / SELECTED / OFF)">PATH: ALL</button>
+        <button id="btn-vectors" class="scope-btn active" title="Toggle Velocity Lead Vectors">VECTORS</button>
+        <button id="btn-labels" class="scope-btn active" title="Cycle Data Blocks (FULL / COMPACT / OFF)">DATA: FULL</button>
+        <button id="btn-polar" class="scope-btn active" title="Toggle RF Polar Range Envelope">RF ENVELOPE</button>
+        <button id="btn-grid" class="scope-btn active" title="Toggle Tactical Coordinate Grid">GRID</button>
+        <button id="btn-cpa" class="scope-btn active" title="Toggle CPA Separation Conflict Vectors">CPA</button>
+        <button id="btn-ruler" class="scope-btn" title="Click points on map to draw multi-leg path & measure range/bearing">DRAW PATH</button>
+        <button id="btn-center" class="scope-btn" title="Recenter Map & Radar on Airspace">CENTER</button>
+      </div>
+
+      <!-- SCOPE ZOOM / RANGE READOUT (BOTTOM LEFT) -->
+      <div class="scope-readout mono">
+        <div>RANGE: <span id="scope-range-nm">120 NM</span></div>
+        <div>CURSOR: <span id="cursor-coords">--.----, ---.----</span></div>
+        <div>BRG/RNG: <span id="cursor-brg-rng">---° / ---.- NM</span></div>
+        <div id="ruler-readout" class="hidden">RULER: <span id="ruler-text">--</span></div>
+      </div>
+
+      <!-- SCOPE LEGEND (BOTTOM RIGHT) -->
+      <div class="scope-legend mono">
+        <span><i class="sym-civ">•</i> CIVIL</span>
+        <span><i class="sym-mil">▲</i> MILITARY</span>
+        <span><i class="sym-cpa">◆</i> CPA ALERT</span>
+        <span><i class="sym-emg">✦</i> EMERG 75/76/77</span>
+      </div>
+    </section>
+
+    <!-- RIGHT: TARGET LOCK-ON DOSSIER -->
+    <aside class="panel panel-dossier" id="panel-dossier" data-comp="dossier">
+      <div class="panel-header">
+        <span>TARGET LOCK-ON DOSSIER</span>
+        <div class="header-actions">
+          <button id="btn-follow" class="hud-btn small" disabled>FOLLOW</button>
+          <button class="win-btn" data-action="min" data-comp="dossier" title="Minimize Dossier">—</button>
+          <button class="win-btn" data-action="max" data-comp="dossier" title="Maximize Dossier">⛶</button>
+        </div>
+      </div>
+      <div class="minimized-rail" data-restore="dossier" title="Restore Target Dossier">
+        <span class="rail-icon">+</span>
+        <span class="rail-text">DOSSIER</span>
+      </div>
+
+      <div id="dossier-empty" class="dossier-empty">
+        <div class="crosshair-icon">⌖</div>
+        <div>NO TARGET DESIGNATED</div>
+        <div class="dim">Click any radar blip or track row to lock telemetry &amp; avionics dossier.</div>
+      </div>
+
+      <div id="dossier-content" class="dossier-content hidden">
+        <div id="dos-photo-wrap" class="dos-photo-wrap hidden">
+          <img id="dos-photo" class="dos-photo" alt="Aircraft Photo">
+          <span id="dos-photo-credit" class="dos-photo-credit mono"></span>
+        </div>
+
+        <div class="target-hero">
+          <div>
+            <div class="target-callsign" id="dos-callsign">--------</div>
+            <div class="dos-airline" id="dos-airline">---</div>
+            <div class="target-sub mono" id="dos-icao-line">HEX ------ · REG ------</div>
+          </div>
+          <div class="target-badges" id="dos-badges"></div>
+        </div>
+
+        <div class="fr24-action-row">
+          <span class="phase-pill mono" id="dos-phase">AIRBORNE</span>
+          <button id="btn-fetch-fr24" class="hud-btn small" title="Fetch live route, operator & aircraft photo online">FR24 LOOKUP</button>
+        </div>
+
+        <div id="dos-route-card" class="route-card hidden">
+          <div class="route-ep">
+            <span class="route-iata mono" id="dos-orig-iata">---</span>
+            <span class="route-city" id="dos-orig-city">---</span>
+          </div>
+          <div class="route-arrow">✈</div>
+          <div class="route-ep right">
+            <span class="route-iata mono" id="dos-dest-iata">---</span>
+            <span class="route-city" id="dos-dest-city">---</span>
+          </div>
+        </div>
+
+        <div id="dos-model-line" class="avionics-box mono">MODEL: ---</div>
+
+        <div class="dossier-grid">
+          <div class="tel-card">
+            <span class="tel-lbl">ALTITUDE</span>
+            <span class="tel-val mono" id="dos-alt">---</span>
+            <span class="tel-sub mono" id="dos-alt-src">BARO / GNSS</span>
+          </div>
+          <div class="tel-card">
+            <span class="tel-lbl">VERT RATE</span>
+            <span class="tel-val mono" id="dos-vr">---</span>
+            <span class="tel-sub mono">FT/MIN</span>
+          </div>
+          <div class="tel-card">
+            <span class="tel-lbl">GROUNDSPEED</span>
+            <span class="tel-val mono" id="dos-spd">---</span>
+            <span class="tel-sub mono" id="dos-ias">TAS/IAS ---</span>
+          </div>
+          <div class="tel-card">
+            <span class="tel-lbl">TRACK / HDG</span>
+            <span class="tel-val mono" id="dos-hdg">---</span>
+            <span class="tel-sub mono">TRUE DEG</span>
+          </div>
+          <div class="tel-card">
+            <span class="tel-lbl">SITE BRG / RNG</span>
+            <span class="tel-val mono" id="dos-brg-rng">---</span>
+            <span class="tel-sub mono" id="dos-pos">LAT/LON ---</span>
+          </div>
+          <div class="tel-card">
+            <span class="tel-lbl">SQUAWK / SIG</span>
+            <span class="tel-val mono" id="dos-sqk-sig">---</span>
+            <span class="tel-sub mono" id="dos-msgs">0 MSGS</span>
+          </div>
+        </div>
+
+        <div class="section-label">AVIONICS &amp; INTENTIONS (TC29 / TC31)</div>
+        <div class="avionics-box mono" id="dos-avionics">
+          <div>SEL ALT: <span id="dos-sel-alt">---</span> · QNH: <span id="dos-qnh">---</span></div>
+          <div>MODES: <span id="dos-modes">---</span></div>
+          <div>ADS-B: <span id="dos-adsb">---</span></div>
+        </div>
+
+        <div class="section-label">ALTITUDE PROFILE</div>
+        <canvas id="alt-sparkline" width="290" height="72"></canvas>
+
+        <div class="section-label">LAST MODE-S RAW FRAME</div>
+        <div class="raw-hex-box mono" id="dos-raw-hex">---</div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- COLLAPSIBLE BOTTOM RF & DECODER DRAWER -->
+  <section id="rf-drawer" class="rf-drawer" data-comp="drawer">
+    <div class="drawer-header">
+      <span>RF &amp; DECODER TELEMETRY</span>
+      <div class="header-actions">
+        <button class="win-btn" data-action="min" data-comp="drawer" title="Minimize RF Drawer">—</button>
+        <button class="win-btn" data-action="max" data-comp="drawer" title="Maximize RF Drawer">⛶</button>
+      </div>
+    </div>
+    <div class="drawer-body">
+      <div class="drawer-col">
+        <div class="drawer-title">DOWNLINK FORMAT SPECTRUM</div>
+        <div id="df-bars" class="df-bars mono"></div>
+      </div>
+      <div class="drawer-col">
+        <div class="drawer-title">CRC &amp; CPR INTEGRITY</div>
+        <div id="crc-summary" class="crc-summary mono"></div>
+      </div>
+      <div class="drawer-col">
+        <div class="drawer-title">POLAR RF COVERAGE (360°)</div>
+        <canvas id="polar-canvas" width="160" height="120"></canvas>
+      </div>
+      <div class="drawer-col wide">
+        <div class="drawer-title">LIVE MODE-S PACKET STREAM</div>
+        <div id="packet-log" class="packet-log mono"></div>
+      </div>
+    </div>
+  </section>
+
+  <script src="js/telemetry.js"></script>
+  <script src="js/radar_scope.js"></script>
+  <script src="js/radar_app.js"></script>
+</body>
+</html>
