@@ -96,6 +96,27 @@ class TestTracker(unittest.TestCase):
         self.assertIsNotNone(snap["site"]["center_lat"])
         self.assertIsNotNone(snap["site"]["center_lon"])
 
+    def test_hop_delayed_global_cpr_pair_resolves(self) -> None:
+        """Even+Odd frames separated by 14s (e.g. during 1-SDR BOTH hopping) still lock."""
+        tracker = AircraftTracker(site_lat=None, site_lon=None)
+        ts = 1700000300.0
+        m_even = decode_mode_s(
+            encode_df17_airborne_pos("801404", 19.0896, 72.8656, 37000, is_odd=False),
+            timestamp=ts,
+        )
+        m_odd = decode_mode_s(
+            encode_df17_airborne_pos("801404", 19.0880, 72.8665, 37000, is_odd=True),
+            timestamp=ts + 14.0,
+        )
+        assert m_even is not None and m_odd is not None
+        tracker.update(m_even)
+        self.assertIsNone(tracker.aircraft["801404"].lat)
+        tracker.update(m_odd)
+        ac = tracker.aircraft["801404"]
+        self.assertIsNotNone(ac.lat)
+        self.assertAlmostEqual(ac.lat or 0.0, 19.088, places=2)
+        self.assertAlmostEqual(ac.lon or 0.0, 72.866, places=2)
+
     def test_stale_aircraft_pruned(self) -> None:
         tracker = AircraftTracker(ttl_sec=10.0)
         msg = decode_mode_s(encode_df17_ident("A48C12", "UAL482"), timestamp=100.0)

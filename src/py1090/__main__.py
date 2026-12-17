@@ -7,11 +7,17 @@ import sys
 
 from .config import parse_config
 from .core.engine import Py1090Engine
+from .sdr.diagnostics import format_device_report, probe_rtlsdr_environment
 from .sdr.rtlsdr_ctypes import RTLSDRNotFoundError
 
 
 def main(argv: list[str] | None = None) -> int:
     cfg = parse_config(argv)
+
+    if cfg.device_status:
+        report = probe_rtlsdr_environment(device_index=cfg.device_index, test_open=True)
+        print(format_device_report(report))
+        return 0 if report["ready"] else 1
 
     # Default to enabling Web UI when running bare `py1090`,
     # while `--interactive` or `--raw` defaults to terminal-only unless `--web` is also passed.

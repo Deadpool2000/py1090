@@ -25,18 +25,21 @@ class _ClientSet:
     raw_out: set[asyncio.StreamWriter] = field(default_factory=set)
     sbs_out: set[asyncio.StreamWriter] = field(default_factory=set)
     beast_out: set[asyncio.StreamWriter] = field(default_factory=set)
+    ais_nmea: set[asyncio.StreamWriter] = field(default_factory=set)
 
 
 class ModeSTCPHub:
-    """Manages TCP listeners for ports 30001 (raw in), 30002 (raw out), 30003 (SBS), 30004/30104 (Beast in), 30005 (Beast out)."""
+    """Manages TCP listeners for Mode-S (30001-30005, 30104) and AIS NMEA !AIVDM (10110)."""
 
     def __init__(
         self,
         cfg: Config,
         on_inbound_frame: Callable[[bytes, float, bool], None],
+        on_inbound_ais_line: Callable[[str], None] | None = None,
     ) -> None:
         self.cfg = cfg
         self.on_inbound_frame = on_inbound_frame
+        self.on_inbound_ais_line = on_inbound_ais_line
         self._clients = _ClientSet()
         self._servers: list[asyncio.AbstractServer] = []
         self._heartbeat_task: asyncio.Task[None] | None = None
@@ -84,6 +87,12 @@ class ModeSTCPHub:
             self._servers.append(srv)
             bound.append(f"BEAST-OUT {host}:{port}")
 
+        if self.cfg.mode in ("sea", "both"):
+            for port in self.cfg.net_ais_ports:
+                srv = await asyncio.start_server(self._handle_ais_nmea, host, port)
+                self._servers.append(srv)
+                bound.append(f"AIS-NMEA {host}:{port}")
+
         if self.cfg.net_heartbeat > 0:
             self._heartbeat_task = asyncio.create_task(self._heartbeat_loop())
 
@@ -96,7 +105,7 @@ class ModeSTCPHub:
                 await self._heartbeat_task
             except asyncio.CancelledError:
                 pass
-        for group in (self._clients.raw_out, self._clients.sbs_out, self._clients.beast_out):
+        for group in (self._clients.raw_out, self._clients.sbs_out, self._clients.beast_out, self._clients.ais_nmea):
             for w in list(group):
                 w.close()
             group.clear()
@@ -168,6 +177,32 @@ class ModeSTCPHub:
             pass
         finally:
             writer.close()
+
+    async def _handle_ais_nmea(
+        self,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+    ) -> None:
+        self._clients.ais_nmea.add(writer)
+        try:
+            while not reader.at_eof():
+                line_bytes = await reader.readline()
+                if not line_bytes:
+                    break
+                if self.on_inbound_ais_line is not None:
+                    self.on_inbound_ais_line(line_bytes.decode("ascii", errors="ignore"))
+        except (ConnectionResetError, BrokenPipeError, asyncio.CancelledError):
+            pass
+        finally:
+            self._clients.ais_nmea.discard(writer)
+            try:
+                writer.close()
+            except Exception:
+                pass
+
+    def broadcast_ais_nmea(self, nmea_line: str) -> None:
+        if self._clients.ais_nmea and nmea_line:
+            self._write_all(self._clients.ais_nmea, (nmea_line.strip() + "\r\n").encode("ascii"))
 
     def broadcast_decoded(self, msg: DecodedMessage, ac: AircraftState | None) -> None:
         """Broadcast a decoded message to all connected Raw/SBS/Beast clients."""

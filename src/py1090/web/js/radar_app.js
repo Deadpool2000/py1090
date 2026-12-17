@@ -99,34 +99,36 @@
     renderAll();
   }
 
-  function filterAndSortAircraft(list) {
+  function filterAndSortTargets(list) {
     const q = state.search.trim().toUpperCase();
-    const filtered = list.filter((ac) => {
-      if (state.filterMode === "mil" && !ac.is_military) return false;
-      if (state.filterMode === "emerg" && !ac.is_emergency) return false;
-      if (state.filterMode === "air" && ac.on_ground) return false;
-      if (state.filterMode === "gnd" && !ac.on_ground) return false;
+    const filtered = list.filter((t) => {
+      const isSea = t.entity_type === "vessel";
+      if (state.filterMode === "flights" && isSea) return false;
+      if (state.filterMode === "ships" && !isSea) return false;
+      if (state.filterMode === "mil" && !t.is_military) return false;
+      if (state.filterMode === "emerg" && !t.is_emergency) return false;
 
-      const alt = typeof ac.altitude === "number" ? ac.altitude : null;
-      if (alt !== null && (alt < state.altMin || alt > state.altMax)) return false;
+      if (!isSea) {
+        const alt = typeof t.altitude === "number" ? t.altitude : null;
+        if (alt !== null && (alt < state.altMin || alt > state.altMax)) return false;
+      }
 
       if (q) {
-        const hay = `${ac.icao} ${ac.callsign || ""} ${ac.squawk || ""} ${ac.country || ""} ${ac.registration || ""}`.toUpperCase();
+        const hay = `${t.icao} ${t.mmsi || ""} ${t.name || ""} ${t.callsign || ""} ${t.squawk || ""} ${t.country || ""} ${t.registration || ""} ${t.ship_type || ""} ${t.destination || ""}`.toUpperCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
 
     filtered.sort((a, b) => {
-      // Pin emergencies at top
       if (a.is_emergency !== b.is_emergency) return a.is_emergency ? -1 : 1;
 
       const dir = state.sortAsc ? 1 : -1;
       const getVal = (x) => {
         switch (state.sortKey) {
           case "label": return x.label || x.icao;
-          case "squawk": return x.squawk || "9999";
-          case "alt": return typeof x.altitude === "number" ? x.altitude : -9999;
+          case "squawk": return x.entity_type === "vessel" ? (x.ship_category || "SEA") : (x.squawk || "9999");
+          case "alt": return x.entity_type === "vessel" ? -1 : (typeof x.altitude === "number" ? x.altitude : -9999);
           case "speed": return x.speed ?? -1;
           case "rng": return x.distance_nm ?? 9999;
           case "rssi": return x.rssi ?? -99;
@@ -142,40 +144,48 @@
     return filtered;
   }
 
-  function renderTable(aircraft) {
+  function renderTable(targets) {
     const tbody = document.getElementById("track-tbody");
-    document.getElementById("filtered-count").textContent = `${aircraft.length} TRK`;
+    document.getElementById("filtered-count").textContent = `${targets.length} TRK`;
 
-    tbody.innerHTML = aircraft
-      .map((ac) => {
+    tbody.innerHTML = targets
+      .map((t) => {
+        const isSea = t.entity_type === "vessel";
         const cls = [
-          ac.icao === state.selectedIcao ? "selected" : "",
-          ac.is_military ? "mil" : "",
-          ac.is_emergency ? "emerg" : "",
+          t.icao === state.selectedIcao ? "selected" : "",
+          isSea ? "sea" : "",
+          t.is_military ? "mil" : "",
+          t.is_emergency ? "emerg" : "",
         ]
           .filter(Boolean)
           .join(" ");
 
-        const altStr = ac.on_ground
+        const altStr = isSea
+          ? (t.ship_category || "SEA")
+          : t.on_ground
           ? "GND"
-          : typeof ac.altitude === "number"
+          : typeof t.altitude === "number"
           ? state.metric
-            ? `${Math.round(ac.altitude * 0.3048)}m`
-            : `${ac.altitude}`
+            ? `${Math.round(t.altitude * 0.3048)}m`
+            : `${t.altitude}`
           : "---";
         const spdStr =
-          ac.speed != null
-            ? Math.round(state.metric ? ac.speed * 1.852 : ac.speed)
+          t.speed != null
+            ? isSea
+              ? (state.metric ? (t.speed * 1.852).toFixed(1) : t.speed.toFixed(1))
+              : Math.round(state.metric ? t.speed * 1.852 : t.speed)
             : "---";
         const rngStr =
-          ac.distance_nm != null
-            ? (state.metric ? ac.distance_nm * 1.852 : ac.distance_nm).toFixed(1)
+          t.distance_nm != null
+            ? (state.metric ? t.distance_nm * 1.852 : t.distance_nm).toFixed(1)
             : "---";
-        const sigStr = ac.rssi != null ? ac.rssi.toFixed(0) : "---";
+        const sigStr = t.rssi != null ? t.rssi.toFixed(0) : "---";
+        const col2 = isSea ? "AIS" : (t.squawk || "----");
+        const subId = isSea ? `MMSI ${t.mmsi}` : t.icao;
 
-        return `<tr data-icao="${ac.icao}" class="${cls}">
-          <td><b>${ac.label || ac.icao}</b><div class="dim" style="font-size:9px">${ac.icao}</div></td>
-          <td>${ac.squawk || "----"}</td>
+        return `<tr data-icao="${t.icao}" class="${cls}">
+          <td><b>${t.label || t.icao}</b><div class="dim" style="font-size:9px">${subId}</div></td>
+          <td>${col2}</td>
           <td class="num">${altStr}</td>
           <td class="num">${spdStr}</td>
           <td class="num">${rngStr}</td>
@@ -187,10 +197,11 @@
     tbody.querySelectorAll("tr").forEach((tr) => {
       tr.addEventListener("click", () => selectTarget(tr.dataset.icao));
       tr.addEventListener("dblclick", () => {
-        const ac = (state.snapshot?.aircraft || []).find((a) => a.icao === tr.dataset.icao);
-        if (ac && ac.lat != null && ac.lon != null) {
-          scope.centerLat = ac.lat;
-          scope.centerLon = ac.lon;
+        const all = [...(state.snapshot?.aircraft || []), ...(state.snapshot?.vessels || [])];
+        const t = all.find((x) => x.icao === tr.dataset.icao);
+        if (t && t.lat != null && t.lon != null) {
+          scope.centerLat = t.lat;
+          scope.centerLon = t.lon;
         }
       });
     });
@@ -209,6 +220,64 @@
 
     emptyEl.classList.add("hidden");
     contentEl.classList.remove("hidden");
+
+    const isSea = ac.entity_type === "vessel";
+    const fr24Btn = document.getElementById("btn-fetch-fr24");
+    const sparkEl = document.getElementById("alt-sparkline");
+
+    if (isSea) {
+      document.getElementById("dos-photo-wrap").classList.add("hidden");
+      document.getElementById("dos-route-card").classList.add("hidden");
+      if (fr24Btn) fr24Btn.classList.add("hidden");
+
+      document.getElementById("dos-callsign").textContent = ac.name || ac.mmsi;
+      document.getElementById("dos-airline").textContent = `${ac.ship_type || "Vessel"}${ac.destination ? " → " + ac.destination : ""}`;
+      document.getElementById("dos-icao-line").textContent =
+        `MMSI ${ac.mmsi}${ac.imo ? " · IMO " + ac.imo : ""}${ac.callsign ? " · CALL " + ac.callsign : ""} · ${ac.country}`;
+      document.getElementById("dos-phase").textContent = (ac.nav_status || "AT SEA").toUpperCase();
+      const dims = ac.length_m ? `${ac.length_m}m × ${ac.beam_m || "?"}m` : "---";
+      document.getElementById("dos-model-line").textContent =
+        `DIM: ${dims} · DRAUGHT: ${ac.draught_m != null ? ac.draught_m + "m" : "---"} · AIS CH ${ac.channel || "A"}`;
+
+      const badges = [`<span class="tbadge">AIS VESSEL</span>`];
+      if (ac.is_emergency) badges.push(`<span class="tbadge emerg">AIS SOS</span>`);
+      if (ac.is_military) badges.push(`<span class="tbadge mil">NAVAL / SAR</span>`);
+      document.getElementById("dos-badges").innerHTML = badges.join("");
+
+      document.getElementById("dos-alt").textContent = "SEA LEVEL";
+      document.getElementById("dos-alt-src").textContent = ac.ship_category || "MARITIME";
+      document.getElementById("dos-vr").textContent = ac.rot_deg_min != null ? `${ac.rot_deg_min}°/m` : "---";
+      document.getElementById("dos-spd").textContent =
+        ac.speed != null
+          ? state.metric
+            ? `${(ac.speed * 1.852).toFixed(1)} km/h`
+            : `${ac.speed.toFixed(1)} kt`
+          : "---";
+      document.getElementById("dos-ias").textContent = "SOG";
+      const hdg = ac.track != null ? ac.track : ac.mag_heading;
+      document.getElementById("dos-hdg").textContent = hdg != null ? `${String(Math.round(hdg)).padStart(3, "0")}°` : "---";
+
+      const rngTxt =
+        ac.distance_nm != null
+          ? state.metric
+            ? `${(ac.distance_nm * 1.852).toFixed(1)} km`
+            : `${ac.distance_nm.toFixed(1)} NM`
+          : "---";
+      const brgTxt = ac.bearing_deg != null ? `${String(Math.round(ac.bearing_deg)).padStart(3, "0")}°` : "---";
+      document.getElementById("dos-brg-rng").textContent = `${brgTxt} / ${rngTxt}`;
+      document.getElementById("dos-pos").textContent = ac.lat != null ? `${ac.lat.toFixed(4)}, ${ac.lon.toFixed(4)}` : "NO GPS FIX";
+      document.getElementById("dos-sqk-sig").textContent = `CH ${ac.channel || "A"} · ${ac.rssi != null ? ac.rssi.toFixed(1) + "dB" : "---"}`;
+      document.getElementById("dos-msgs").textContent = `${ac.messages} MSGS · AGE ${ac.seen}s`;
+      document.getElementById("dos-sel-alt").textContent = ac.destination || "---";
+      document.getElementById("dos-qnh").textContent = ac.draught_m != null ? `${ac.draught_m} m` : "---";
+      document.getElementById("dos-modes").textContent = ac.nav_status || "---";
+      document.getElementById("dos-adsb").textContent = `MMSI ${ac.mmsi} · ${ac.iso2}`;
+      document.getElementById("dos-raw-hex").textContent = ac.last_hex || "---";
+      if (sparkEl) renderAltSparkline(sparkEl, [], state.metric);
+      return;
+    }
+
+    if (fr24Btn) fr24Btn.classList.remove("hidden");
 
     const enrichKey = `${ac.icao}:${ac.callsign || ""}`;
     const online = state.enrichCache.get(enrichKey) || state.enrichCache.get(ac.icao) || null;
@@ -321,9 +390,15 @@
     document.getElementById("site-name").textContent = snap.site?.name || "PY1090 COMMAND";
     document.getElementById("source-label").textContent = snap.source || "LIVE RECEIVER";
 
-    const list = snap.aircraft || [];
-    const posCount = list.filter((a) => a.lat != null).length;
-    document.getElementById("kpi-tracks").textContent = `${list.length} / ${posCount}`;
+    const acList = snap.aircraft || [];
+    const seaList = snap.vessels || [];
+    const combinedList = [...acList, ...seaList];
+    const posCount = combinedList.filter((a) => a.lat != null).length;
+    if (seaList.length > 0 || snap.mode === "sea" || snap.mode === "both") {
+      document.getElementById("kpi-tracks").textContent = `${acList.length}A · ${seaList.length}S`;
+    } else {
+      document.getElementById("kpi-tracks").textContent = `${acList.length} / ${posCount}`;
+    }
     document.getElementById("kpi-rate").textContent = `${(snap.stats?.msg_rate ?? 0).toFixed(1)}/s`;
     const maxR = snap.stats?.max_range_nm ?? 0;
     document.getElementById("kpi-range").textContent = state.metric
@@ -331,15 +406,48 @@
       : `${maxR.toFixed(1)} NM`;
     document.getElementById("kpi-noise").textContent = `${(snap.stats?.noise_floor_dbfs ?? -55).toFixed(1)} dB`;
 
+    const sdrEl = document.getElementById("kpi-sdr");
+    const sdrBox = document.getElementById("kpi-sdr-box");
+    if (sdrEl && snap.device) {
+      const d = snap.device;
+      const st = d.state || "UNKNOWN";
+      if (st === "ONLINE") {
+        sdrEl.textContent = `ONLINE ${(d.iq_mbps ?? 0).toFixed(1)}M/s`;
+        sdrEl.className = "kpi-value mono badge-live";
+      } else if (st === "RECONNECTING") {
+        sdrEl.textContent = `RETRY #${d.reconnects ?? 1}`;
+        sdrEl.className = "kpi-value mono badge-warn";
+      } else if (st === "ERROR") {
+        sdrEl.textContent = "ERROR";
+        sdrEl.className = "kpi-value mono badge-offline";
+      } else {
+        sdrEl.textContent = st;
+        sdrEl.className = "kpi-value mono";
+      }
+      if (sdrBox) {
+        const parts = [
+          `Device: ${d.device_name || d.backend || "SDR"}`,
+          d.serial ? `Serial: ${d.serial}` : null,
+          d.freq_mhz != null ? `Freq: ${d.freq_mhz} MHz` : null,
+          d.sample_rate_mhz != null ? `Rate: ${d.sample_rate_mhz} MSPS` : null,
+          d.gain_db != null ? `Gain: ${d.gain_db} dB` : null,
+          `Uptime: ${d.uptime_sec ?? 0}s`,
+          (d.kernel_conflicts || []).length ? `DVB Conflicts: ${d.kernel_conflicts.join(", ")}` : null,
+          d.error ? `Error: ${d.error}` : null,
+        ].filter(Boolean);
+        sdrBox.title = parts.join(" | ");
+      }
+    }
+
     // Alert banner
-    const emergList = list.filter((a) => a.is_emergency);
+    const emergList = combinedList.filter((a) => a.is_emergency);
     const conflicts = snap.conflicts || [];
     const banner = document.getElementById("alert-banner");
     const bannerText = document.getElementById("alert-text");
     if (emergList.length > 0) {
       banner.classList.remove("hidden", "advisory");
       bannerText.textContent = emergList
-        .map((e) => `EMERGENCY SQUAWK ${e.squawk || e.emergency_state}: ${e.label} (${e.icao}) ALT ${e.altitude ?? "---"}`)
+        .map((e) => `EMERGENCY ${e.squawk || e.emergency_state || "SOS"}: ${e.label} (${e.icao})`)
         .join("  |  ");
     } else if (conflicts.length > 0) {
       banner.classList.remove("hidden");
@@ -351,15 +459,21 @@
       banner.classList.add("hidden");
     }
 
-    const filtered = filterAndSortAircraft(list);
+    const filtered = filterAndSortTargets(combinedList);
     renderTable(filtered);
-    renderDossier(list);
-    renderRFDrawer(snap.stats, snap.recent_frames);
+    renderDossier(combinedList);
+    renderRFDrawer(snap.stats, snap.recent_frames, snap.device);
     renderPolarCoverage(
       document.getElementById("polar-canvas"),
       snap.stats?.polar_range_nm,
       snap.stats?.max_range_nm
     );
+
+    if (snap.mode) {
+      document.querySelectorAll("#rx-mode-switch .mode-btn").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.mode === snap.mode);
+      });
+    }
   }
 
   // Zulu UTC Clock
@@ -420,6 +534,34 @@
   }, 1000);
 
   // UI Event Bindings
+  function applyReceiverMode(mode) {
+    document.querySelectorAll("#rx-mode-switch .mode-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.mode === mode);
+    });
+    // Also sync map/table filter to match chosen mode seamlessly
+    const filterMap = { air: "flights", sea: "ships", both: "all" };
+    const targetFilter = filterMap[mode] || "all";
+    state.filterMode = targetFilter;
+    scope.entityFilter = targetFilter === "all" ? "all" : targetFilter;
+    document.querySelectorAll(".chip").forEach((c) => {
+      c.classList.toggle("active", c.dataset.filter === targetFilter);
+    });
+
+    if (activeWs && activeWs.readyState === WebSocket.OPEN) {
+      activeWs.send(JSON.stringify({ action: "set_mode", mode }));
+    }
+    fetch(`/api/mode?mode=${encodeURIComponent(mode)}`, { cache: "no-store" })
+      .then((r) => r.json())
+      .then((info) => {
+        if (info.source) document.getElementById("source-label").textContent = info.source;
+      })
+      .catch(() => {});
+  }
+
+  document.querySelectorAll("#rx-mode-switch .mode-btn").forEach((btn) => {
+    btn.addEventListener("click", () => applyReceiverMode(btn.dataset.mode));
+  });
+
   document.getElementById("theme-select").addEventListener("change", (e) => {
     document.documentElement.setAttribute("data-theme", e.target.value);
   });
@@ -551,6 +693,9 @@
       document.querySelectorAll(".chip").forEach((c) => c.classList.remove("active"));
       btn.classList.add("active");
       state.filterMode = btn.dataset.filter;
+      if (state.filterMode === "flights") scope.entityFilter = "flights";
+      else if (state.filterMode === "ships") scope.entityFilter = "ships";
+      else scope.entityFilter = "all";
       renderAll();
     });
   });

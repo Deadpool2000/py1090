@@ -40,6 +40,10 @@
         <span class="kpi-label">NOISE</span>
         <span class="kpi-value mono" id="kpi-noise">-55.0 dB</span>
       </div>
+      <div class="kpi-box" id="kpi-sdr-box" title="Live SDR Dongle Health & IQ Throughput">
+        <span class="kpi-label">SDR DEVICE</span>
+        <span class="kpi-value mono badge-live" id="kpi-sdr">STANDBY</span>
+      </div>
       <div class="kpi-box">
         <span class="kpi-label">DATALINK</span>
         <span class="kpi-value badge-live" id="link-badge">CONNECTING</span>
@@ -47,6 +51,11 @@
     </div>
 
     <div class="top-controls">
+      <div class="mode-switch" id="rx-mode-switch" title="Switch Live SDR Receiver Mode">
+        <button class="mode-btn active" data-mode="air" title="Track Flights Only (1090 MHz ADS-B)">✈ AIR</button>
+        <button class="mode-btn" data-mode="sea" title="Track Ships & Boats Only (162 MHz AIS)">⛴ SEA</button>
+        <button class="mode-btn" data-mode="both" title="Track Both Flights & Ships">◈ BOTH</button>
+      </div>
       <select id="theme-select" class="hud-select" title="Display Phosphor Theme">
         <option value="phosphor">PHOSPHOR GRN</option>
         <option value="aegis">AEGIS CYAN</option>
@@ -83,13 +92,13 @@
         <span class="rail-text">TRACKS</span>
       </div>
       <div class="track-filters">
-        <input id="track-search" type="text" class="hud-input" placeholder="FILTER ICAO / CALL / SQK..." autocomplete="off">
+        <input id="track-search" type="text" class="hud-input" placeholder="FILTER ICAO / MMSI / CALL / NAME..." autocomplete="off">
         <div class="chip-row">
           <button class="chip active" data-filter="all">ALL</button>
+          <button class="chip" data-filter="flights">FLIGHTS</button>
+          <button class="chip" data-filter="ships">SHIPS</button>
           <button class="chip" data-filter="mil">MIL</button>
           <button class="chip" data-filter="emerg">EMERG</button>
-          <button class="chip" data-filter="air">AIR</button>
-          <button class="chip" data-filter="gnd">GND</button>
         </div>
         <div class="alt-filter-row">
           <span class="dim">ALT BAND:</span>
@@ -118,49 +127,55 @@
 
     <!-- CENTER: PPI RADAR SCOPE -->
     <section class="scope-stage" id="panel-scope" data-comp="scope">
-      <div class="scope-win-controls">
-        <button class="win-btn" data-action="min" data-comp="scope" title="Minimize Map / Radar Scope">—</button>
-        <button class="win-btn" data-action="max" data-comp="scope" title="Maximize Map / Radar Scope">⛶</button>
-      </div>
       <div class="minimized-rail" data-restore="scope" title="Restore Map / Radar Scope">
         <span class="rail-icon">+</span>
         <span class="rail-text">RADAR MAP</span>
       </div>
-      <canvas id="radar-canvas"></canvas>
 
-      <!-- SCOPE OVERLAY CONTROLS (TOP LEFT) -->
-      <div class="scope-toolbar">
-        <select id="map-select" class="scope-select" title="Live Map Underlay">
-          <option value="dark">MAP: DARK TACTICAL</option>
-          <option value="osm">MAP: STREET / TOPO</option>
-          <option value="satellite">MAP: SATELLITE</option>
-          <option value="none">MAP: RADAR ONLY</option>
-        </select>
-        <button id="btn-sweep" class="scope-btn active" title="Toggle Rotating Radar Sweep">SWEEP</button>
-        <button id="btn-trails" class="scope-btn active" title="Cycle Flight Path Drawing (ALL / SELECTED / OFF)">PATH: ALL</button>
-        <button id="btn-vectors" class="scope-btn active" title="Toggle Velocity Lead Vectors">VECTORS</button>
-        <button id="btn-labels" class="scope-btn active" title="Cycle Data Blocks (FULL / COMPACT / OFF)">DATA: FULL</button>
-        <button id="btn-polar" class="scope-btn active" title="Toggle RF Polar Range Envelope">RF ENVELOPE</button>
-        <button id="btn-grid" class="scope-btn active" title="Toggle Tactical Coordinate Grid">GRID</button>
-        <button id="btn-cpa" class="scope-btn active" title="Toggle CPA Separation Conflict Vectors">CPA</button>
-        <button id="btn-ruler" class="scope-btn" title="Click points on map to draw multi-leg path & measure range/bearing">DRAW PATH</button>
-        <button id="btn-center" class="scope-btn" title="Recenter Map & Radar on Airspace">CENTER</button>
+      <!-- SCOPE HEADER TOOLBAR -->
+      <div class="scope-headerbar">
+        <div class="scope-toolbar">
+          <select id="map-select" class="scope-select" title="Live Map Underlay">
+            <option value="dark">MAP: DARK</option>
+            <option value="osm">MAP: STREET</option>
+            <option value="satellite">MAP: SAT</option>
+            <option value="none">MAP: NONE</option>
+          </select>
+          <button id="btn-sweep" class="scope-btn active" title="Toggle Rotating Radar Sweep">SWEEP</button>
+          <button id="btn-trails" class="scope-btn active" title="Cycle Flight Path Drawing (ALL / SELECTED / OFF)">PATH: ALL</button>
+          <button id="btn-vectors" class="scope-btn active" title="Toggle Velocity Lead Vectors">VECTORS</button>
+          <button id="btn-labels" class="scope-btn active" title="Cycle Data Blocks (FULL / COMPACT / OFF)">DATA: FULL</button>
+          <button id="btn-polar" class="scope-btn active" title="Toggle RF Polar Range Envelope">ENVELOPE</button>
+          <button id="btn-grid" class="scope-btn active" title="Toggle Tactical Coordinate Grid">GRID</button>
+          <button id="btn-cpa" class="scope-btn active" title="Toggle CPA Separation Conflict Vectors">CPA</button>
+          <button id="btn-ruler" class="scope-btn" title="Click points on map to draw multi-leg path & measure range/bearing">RULER</button>
+          <button id="btn-center" class="scope-btn" title="Recenter Map & Radar on Airspace">CENTER</button>
+        </div>
+        <div class="scope-win-controls">
+          <button class="win-btn" data-action="min" data-comp="scope" title="Minimize Map / Radar Scope">—</button>
+          <button class="win-btn" data-action="max" data-comp="scope" title="Maximize Map / Radar Scope">⛶</button>
+        </div>
       </div>
 
-      <!-- SCOPE ZOOM / RANGE READOUT (BOTTOM LEFT) -->
-      <div class="scope-readout mono">
-        <div>RANGE: <span id="scope-range-nm">120 NM</span></div>
-        <div>CURSOR: <span id="cursor-coords">--.----, ---.----</span></div>
-        <div>BRG/RNG: <span id="cursor-brg-rng">---° / ---.- NM</span></div>
-        <div id="ruler-readout" class="hidden">RULER: <span id="ruler-text">--</span></div>
-      </div>
+      <div class="scope-canvas-wrap">
+        <canvas id="radar-canvas"></canvas>
 
-      <!-- SCOPE LEGEND (BOTTOM RIGHT) -->
-      <div class="scope-legend mono">
-        <span><i class="sym-civ">•</i> CIVIL</span>
-        <span><i class="sym-mil">▲</i> MILITARY</span>
-        <span><i class="sym-cpa">◆</i> CPA ALERT</span>
-        <span><i class="sym-emg">✦</i> EMERG 75/76/77</span>
+        <!-- SCOPE ZOOM / RANGE READOUT (BOTTOM LEFT) -->
+        <div class="scope-readout mono">
+          <div>RANGE: <span id="scope-range-nm">120 NM</span></div>
+          <div>CURSOR: <span id="cursor-coords">--.----, ---.----</span></div>
+          <div>BRG/RNG: <span id="cursor-brg-rng">---° / ---.- NM</span></div>
+          <div id="ruler-readout" class="hidden">RULER: <span id="ruler-text">--</span></div>
+        </div>
+
+        <!-- SCOPE LEGEND (BOTTOM RIGHT) -->
+        <div class="scope-legend mono">
+          <span><i class="sym-civ">✈</i> FLIGHT</span>
+          <span><i class="sym-sea">▲</i> SHIP (AIS)</span>
+          <span><i class="sym-mil">▲</i> MILITARY</span>
+          <span><i class="sym-cpa">◆</i> CPA</span>
+          <span><i class="sym-emg">✦</i> EMERG</span>
+        </div>
       </div>
     </section>
 
@@ -283,7 +298,7 @@
         <div id="df-bars" class="df-bars mono"></div>
       </div>
       <div class="drawer-col">
-        <div class="drawer-title">CRC &amp; CPR INTEGRITY</div>
+        <div class="drawer-title">SDR DEVICE &amp; INTEGRITY</div>
         <div id="crc-summary" class="crc-summary mono"></div>
       </div>
       <div class="drawer-col">

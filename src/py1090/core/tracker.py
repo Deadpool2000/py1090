@@ -8,6 +8,7 @@ import threading
 import time
 from typing import Any
 
+from ..protocol.ais import DecodedAISMessage, lookup_mmsi_country
 from ..protocol.cpr import (
     bearing_deg,
     cpr_decode_global,
@@ -17,7 +18,7 @@ from ..protocol.cpr import (
 from ..protocol.enrichment import LocalAircraftDB, classify_flight_phase, lookup_airline
 from ..protocol.icao import lookup_icao_country, us_n_number_from_icao
 from ..protocol.modes import DecodedMessage
-from .models import AircraftState, ConflictAlert, ReceiverStats, TrackPoint
+from .models import AircraftState, ConflictAlert, ReceiverStats, TrackPoint, VesselState
 
 
 class AircraftTracker:
@@ -33,11 +34,13 @@ class AircraftTracker:
         cpa_vert_ft: float = 1000.0,
         prefer_gnss: bool = False,
         aircraft_db: str | None = None,
+        ais_ttl_sec: float = 300.0,
     ) -> None:
         self.site_lat = site_lat
         self.site_lon = site_lon
         self.max_range_nm = max_range_nm
         self.ttl_sec = ttl_sec
+        self.ais_ttl_sec = ais_ttl_sec
         self.cpa_horiz_nm = cpa_horiz_nm
         self.cpa_vert_ft = cpa_vert_ft
         self.prefer_gnss = prefer_gnss
@@ -45,6 +48,7 @@ class AircraftTracker:
 
         self._lock = threading.RLock()
         self.aircraft: dict[str, AircraftState] = {}
+        self.vessels: dict[str, VesselState] = {}
         self.known_icaos: set[str] = set()
         self.stats = ReceiverStats()
         self.recent_frames: deque[dict[str, Any]] = deque(maxlen=60)
@@ -175,12 +179,126 @@ class AircraftTracker:
             )
             return ac
 
+    def update_ais(self, msg: DecodedAISMessage) -> VesselState:
+        """Fuse a decoded AIS maritime message into the vessel state table."""
+        now = msg.timestamp or time.time()
+        with self._lock:
+            self.stats.ais_messages += 1
+            if msg.channel == "B":
+                self.stats.ais_ch_b += 1
+            else:
+                self.stats.ais_ch_a += 1
+            self.stats.msg_timestamps.append(now)
+
+            v = self.vessels.get(msg.mmsi)
+            if v is None:
+                country, iso2 = lookup_mmsi_country(msg.mmsi)
+                v = VesselState(
+                    mmsi=msg.mmsi,
+                    country=country,
+                    iso2=iso2,
+                    first_seen=now,
+                    last_seen=now,
+                )
+                self.vessels[msg.mmsi] = v
+
+            v.messages += 1
+            v.last_seen = now
+            v.channel = msg.channel
+            v.rssi_samples.append(msg.rssi_dbfs)
+            if msg.raw_nmea:
+                v.last_nmea = msg.raw_nmea
+
+            if msg.name:
+                v.name = msg.name
+            if msg.callsign:
+                v.callsign = msg.callsign
+            if msg.imo is not None:
+                v.imo = msg.imo
+            if msg.ship_type_code is not None:
+                v.ship_type_code = msg.ship_type_code
+            if msg.ship_type:
+                v.ship_type = msg.ship_type
+            if msg.ship_category:
+                v.ship_category = msg.ship_category
+            if msg.is_military:
+                v.is_military = True
+            if msg.is_emergency:
+                v.is_emergency = True
+            if msg.is_aton:
+                v.is_aton = True
+            if msg.nav_status:
+                v.nav_status = msg.nav_status
+            if msg.destination:
+                v.destination = msg.destination
+            if msg.draught_m is not None:
+                v.draught_m = msg.draught_m
+            if msg.length_m is not None:
+                v.length_m = msg.length_m
+            if msg.beam_m is not None:
+                v.beam_m = msg.beam_m
+            if msg.speed_kt is not None:
+                v.speed_kt = msg.speed_kt
+            if msg.course_deg is not None:
+                v.track_deg = msg.course_deg
+            if msg.heading_deg is not None:
+                v.heading_deg = msg.heading_deg
+            if msg.rot_deg_min is not None:
+                v.rot_deg_min = msg.rot_deg_min
+
+            if msg.lat is not None and msg.lon is not None:
+                v.lat = msg.lat
+                v.lon = msg.lon
+                v.pos_timestamp = now
+
+                ref = (
+                    (self.site_lat, self.site_lon)
+                    if (self.site_lat is not None and self.site_lon is not None)
+                    else self._inferred_center_unlocked()
+                )
+                if ref is not None:
+                    dist = haversine_nm(ref[0], ref[1], msg.lat, msg.lon)
+                    brg = bearing_deg(ref[0], ref[1], msg.lat, msg.lon)
+                    v.distance_nm = dist
+                    v.bearing_deg = brg
+                    if dist > self.stats.max_range_nm:
+                        self.stats.max_range_nm = dist
+                    sector = int(brg // 10.0) % 36
+                    if dist > self.stats.polar_range_nm[sector]:
+                        self.stats.polar_range_nm[sector] = dist
+
+                if not v.trail or (
+                    haversine_nm(v.trail[-1].lat, v.trail[-1].lon, msg.lat, msg.lon) > 0.02
+                    or (now - v.trail[-1].timestamp) >= 5.0
+                ):
+                    v.trail.append(TrackPoint(lat=msg.lat, lon=msg.lon, alt_ft=0, timestamp=now))
+
+            self.recent_frames.appendleft(
+                {
+                    "ts": round(now, 3),
+                    "df": f"AIS{msg.msg_type}",
+                    "tc": msg.channel,
+                    "icao": f"MMSI:{msg.mmsi}",
+                    "callsign": v.name or v.callsign or "",
+                    "hex": msg.raw_nmea[:42],
+                    "rssi": msg.rssi_dbfs,
+                    "fixed": 0,
+                }
+            )
+            return v
+
     def _inferred_center_unlocked(self) -> tuple[float, float] | None:
-        """Compute median airspace center from globally positioned aircraft when site_lat/lon is omitted."""
+        """Compute median airspace/sea center from positioned targets when site_lat/lon is omitted."""
         if self.site_lat is not None and self.site_lon is not None:
             return (self.site_lat, self.site_lon)
-        lats = sorted(a.lat for a in self.aircraft.values() if a.lat is not None)
-        lons = sorted(a.lon for a in self.aircraft.values() if a.lon is not None)
+        lats = sorted(
+            [a.lat for a in self.aircraft.values() if a.lat is not None]
+            + [v.lat for v in self.vessels.values() if v.lat is not None]
+        )
+        lons = sorted(
+            [a.lon for a in self.aircraft.values() if a.lon is not None]
+            + [v.lon for v in self.vessels.values() if v.lon is not None]
+        )
         if not lats or not lons:
             return None
         mid = len(lats) // 2
@@ -211,7 +329,8 @@ class AircraftTracker:
         hint_lon = ac.lon if ac.lon is not None else (inferred_center[1] if inferred_center else None)
 
         # Try global odd+even decode first if both parity frames are fresh and match air/surface type
-        max_pair_age = 25.0 if msg.cpr_surface else 10.0
+        # Allow up to 20s airborne pairing so 1-SDR time-share hopping or weak signals still lock
+        max_pair_age = 25.0 if msg.cpr_surface else 20.0
         if (
             cpr.even_lat is not None
             and cpr.odd_lat is not None
@@ -320,13 +439,16 @@ class AircraftTracker:
             )
 
     def prune_stale(self, now: float | None = None) -> int:
-        """Remove aircraft not heard from within ttl_sec."""
+        """Remove aircraft and vessels not heard from within their TTL windows."""
         t = now if now is not None else time.time()
         with self._lock:
-            stale = [icao for icao, ac in self.aircraft.items() if (t - ac.last_seen) > self.ttl_sec]
-            for icao in stale:
+            stale_ac = [icao for icao, ac in self.aircraft.items() if (t - ac.last_seen) > self.ttl_sec]
+            for icao in stale_ac:
                 del self.aircraft[icao]
-            return len(stale)
+            stale_v = [mmsi for mmsi, v in self.vessels.items() if (t - v.last_seen) > self.ais_ttl_sec]
+            for mmsi in stale_v:
+                del self.vessels[mmsi]
+            return len(stale_ac) + len(stale_v)
 
     def compute_conflicts(self, now: float | None = None) -> list[ConflictAlert]:
         """Detect separation breaches & near-term CPA conflicts among airborne targets."""
@@ -422,6 +544,10 @@ class AircraftTracker:
         with self._lock:
             return list(self.aircraft.values())
 
+    def snapshot_vessels(self) -> list[VesselState]:
+        with self._lock:
+            return list(self.vessels.values())
+
     def aircraft_json_payload(self, now: float | None = None) -> dict[str, Any]:
         """Generate standard aircraft.json payload."""
         t = now if now is not None else time.time()
@@ -436,7 +562,12 @@ class AircraftTracker:
                 ],
             }
 
-    def tactical_snapshot(self, site_name: str = "PY1090 COMMAND", now: float | None = None) -> dict[str, Any]:
+    def tactical_snapshot(
+        self,
+        site_name: str = "PY1090 COMMAND",
+        now: float | None = None,
+        mode: str = "air",
+    ) -> dict[str, Any]:
         """Generate enriched tactical radar snapshot for WebSocket / REST / TUI."""
         t = now if now is not None else time.time()
         self.prune_stale(t)
@@ -446,9 +577,14 @@ class AircraftTracker:
                 self.aircraft.values(),
                 key=lambda x: (not x.is_emergency, -(x.messages), x.icao),
             )
+            vessel_list = sorted(
+                self.vessels.values(),
+                key=lambda x: (not x.is_emergency, -(x.messages), x.mmsi),
+            )
             center = self._inferred_center_unlocked()
             return {
                 "type": "radar_snapshot",
+                "mode": mode,
                 "now": round(t, 3),
                 "site": {
                     "name": site_name,
@@ -473,5 +609,6 @@ class AircraftTracker:
                     }
                     for ac in ac_list
                 ],
+                "vessels": [v.to_tactical_dict(t) for v in vessel_list],
                 "recent_frames": list(self.recent_frames)[:20],
             }

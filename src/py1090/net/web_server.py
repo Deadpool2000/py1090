@@ -7,7 +7,7 @@ from http import HTTPStatus
 import json
 import mimetypes
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import parse_qs
 
 import websockets
@@ -31,15 +31,51 @@ _MIME_OVERRIDES = {
 class RadarWebServer:
     """Serves the Military Radar Web UI, JSON endpoints, REST API, and /ws live stream."""
 
-    def __init__(self, cfg: Config, tracker: AircraftTracker, source_desc: str = "") -> None:
+    def __init__(
+        self,
+        cfg: Config,
+        tracker: AircraftTracker,
+        source_desc: str = "",
+        on_set_mode: Callable[[str], str] | None = None,
+        get_source_desc: Callable[[], str] | None = None,
+        get_device_status: Callable[[], dict[str, Any]] | None = None,
+    ) -> None:
         self.cfg = cfg
         self.tracker = tracker
         self.source_desc = source_desc
+        self.on_set_mode = on_set_mode
+        self.get_source_desc = get_source_desc
+        self.get_device_status = get_device_status
         self.web_root = Path(cfg.html_dir) if cfg.html_dir else (Path(__file__).resolve().parent.parent / "web")
         self.enricher = OnlineFlightEnricher(enabled=cfg.online_lookup)
         self._ws_clients: set[Any] = set()
         self._server: Any = None
         self._broadcast_task: asyncio.Task[None] | None = None
+
+    def _build_snapshot_dict(self) -> dict[str, Any]:
+        snap = self.tracker.tactical_snapshot(site_name=self.cfg.site_name, mode=self.cfg.mode)
+        snap["source"] = self.get_source_desc() if self.get_source_desc else self.source_desc
+        snap["version"] = __version__
+        snap["online_lookup"] = self.cfg.online_lookup
+        if self.get_device_status is not None:
+            snap["device"] = self.get_device_status()
+        return snap
+
+    def _build_snapshot_json(self) -> str:
+        return json.dumps(self._build_snapshot_dict(), separators=(",", ":"))
+
+    async def _push_now(self) -> None:
+        if not self._ws_clients:
+            return
+        payload = self._build_snapshot_json()
+        dead: list[Any] = []
+        for ws in list(self._ws_clients):
+            try:
+                await ws.send(payload)
+            except Exception:
+                dead.append(ws)
+        for ws in dead:
+            self._ws_clients.discard(ws)
 
     async def start(self) -> tuple[str, int]:
         host = self.cfg.resolved_web_host()
@@ -88,14 +124,19 @@ class RadarWebServer:
         self._ws_clients.add(websocket)
         try:
             # Push initial snapshot immediately upon connect
-            snap = self.tracker.tactical_snapshot(site_name=self.cfg.site_name)
-            snap["source"] = self.source_desc
-            snap["version"] = __version__
-            snap["online_lookup"] = self.cfg.online_lookup
-            await websocket.send(json.dumps(snap, separators=(",", ":")))
-            async for _ in websocket:
-                # Future interactive client commands can be handled here
-                pass
+            await websocket.send(self._build_snapshot_json())
+            async for raw_msg in websocket:
+                try:
+                    cmd = json.loads(raw_msg)
+                except Exception:
+                    continue
+                if isinstance(cmd, dict) and cmd.get("action") == "set_mode" and self.on_set_mode:
+                    mode_val = str(cmd.get("mode", "")).strip()
+                    try:
+                        self.on_set_mode(mode_val)
+                        await self._push_now()
+                    except ValueError:
+                        pass
         except websockets.ConnectionClosed:
             pass
         finally:
@@ -104,21 +145,7 @@ class RadarWebServer:
     async def _broadcast_loop(self) -> None:
         while True:
             await asyncio.sleep(0.5)
-            if not self._ws_clients:
-                continue
-            snap = self.tracker.tactical_snapshot(site_name=self.cfg.site_name)
-            snap["source"] = self.source_desc
-            snap["version"] = __version__
-            snap["online_lookup"] = self.cfg.online_lookup
-            payload = json.dumps(snap, separators=(",", ":"))
-            dead: list[Any] = []
-            for ws in list(self._ws_clients):
-                try:
-                    await ws.send(payload)
-                except Exception:
-                    dead.append(ws)
-            for ws in dead:
-                self._ws_clients.discard(ws)
+            await self._push_now()
 
     async def _process_http_request(
         self,
@@ -145,11 +172,32 @@ class RadarWebServer:
         if clean_path == "/data/stats.json":
             return self._json_response(self.tracker.stats.to_dict())
         if clean_path == "/api/snapshot":
-            snap = self.tracker.tactical_snapshot(site_name=self.cfg.site_name)
-            snap["source"] = self.source_desc
-            snap["version"] = __version__
-            snap["online_lookup"] = self.cfg.online_lookup
-            return self._json_response(snap)
+            return self._json_response(self._build_snapshot_dict())
+        if clean_path == "/api/device":
+            if self.get_device_status is not None:
+                return self._json_response(self.get_device_status())
+            from ..sdr.diagnostics import probe_rtlsdr_environment
+            return self._json_response(
+                probe_rtlsdr_environment(device_index=self.cfg.device_index, test_open=False)
+            )
+        if clean_path == "/api/mode":
+            qs = parse_qs(path.split("?", 1)[1]) if "?" in path else {}
+            req_mode = (qs.get("mode") or [""])[0]
+            if req_mode and self.on_set_mode is not None:
+                try:
+                    applied = self.on_set_mode(req_mode)
+                except ValueError as exc:
+                    return (
+                        HTTPStatus.BAD_REQUEST,
+                        [("Content-Type", "application/json")],
+                        json.dumps({"error": str(exc)}).encode("utf-8"),
+                    )
+            else:
+                applied = self.cfg.mode
+            return self._json_response({
+                "mode": applied,
+                "source": self.get_source_desc() if self.get_source_desc else self.source_desc,
+            })
         if clean_path.startswith("/api/enrich/"):
             icao = clean_path.split("/api/enrich/", 1)[1].strip("/").upper()
             qs = parse_qs(path.split("?", 1)[1]) if "?" in path else {}

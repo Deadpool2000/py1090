@@ -1,11 +1,11 @@
-# Py1090 — Open-Source Python ADS-B Receiver & RTL-SDR Flight Tracker
+# Py1090 — Open-Source Python ADS-B & AIS Radar Tracker (RTL-SDR)
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11+-blue.svg)](https://www.python.org/)
 
-**Py1090** is an open-source **Python 1090 MHz ADS-B & Mode-S receiver, airplane tracker, and live tactical radar map** built for **RTL-SDR (RTL2832U / R820T2)** software-defined radio dongles, IQ captures, and Mode-S network feeds on **Linux and Raspberry Pi** — with **zero API keys required**.
+**Py1090** is an open-source **Python 1090 MHz ADS-B flight tracker & 162 MHz AIS ship tracker** with a **live military tactical radar map** built for **RTL-SDR (RTL2832U / R820T2)** software-defined radio dongles, IQ captures, and Mode-S/NMEA network feeds on **Linux and Raspberry Pi** — with **zero API keys required**.
 
-Monitor real-time air traffic in your browser with a **military-style PPI radar Web UI** (live street/dark/satellite maps, aircraft markers, altitude-colored flight paths, and Flightradar-style aircraft/route details) or directly in your terminal using a **Rich Tactical TUI**.
+Monitor real-time **air and sea traffic** in your browser with a **military-style PPI radar Web UI** (live dark/street/satellite maps, aircraft & vessel markers, altitude-colored flight trails, Flightradar-style aircraft/route dossiers, and live SDR hardware telemetry) or directly in your terminal using a **Rich Tactical TUI**.
 
 ---
 
@@ -15,22 +15,28 @@ Monitor real-time air traffic in your browser with a **military-style PPI radar 
 - **Direct RTL-SDR Hardware Acquisition**: Native `ctypes` interface to `librtlsdr` (`librtlsdr.so.2` / `.so.0`) for RTL2832U / R820T / R820T2 / E4000 receivers (`49.6 dB` default gain, `-10` auto-gain, digital AGC, PPM correction), plus `rtl_sdr` CLI fallback.
 - **IQ File Playback**: Replay recorded `UC8`, `SC16`, and `SC16Q11` IQ files or `stdin` (`-`) with real-time `--throttle` support.
 - **Fast 1090 MHz Mode-S & Mode-A/C Demodulator**: 65K precomputed magnitude LUT, `8 µs` Mode-S preamble detector, Manchester PPM bit slicer, DC offset removal (`--dcfilter`), RSSI/SNR estimation, and optional NumPy acceleration at `2.0 MSPS` or `2.4 MSPS`.
+- **Dual-Channel 162 MHz AIS Maritime Demodulator (`--mode sea` / `--mode both`)**: Simultaneously receives AIS Channel A (`161.975 MHz`) and Channel B (`162.025 MHz`) from a single `162.000 MHz` IQ stream (`288 kSPS` or `960 kSPS`) with quadrature FM discrimination, 5-phase symbol recovery, NRZI decoding, HDLC bit-unstuffing, and CRC-16-CCITT (X.25) verification.
+- **RTL-SDR Hardware Diagnostics & Auto-Reconnect (`--device-status`)**: Built-in hardware & driver probe verifies `librtlsdr`, enumerates USB devices, tests tuner gain & live IQ streaming, detects conflicting Linux DVB kernel drivers (`dvb_usb_rtl28xxu`, `rtl2832_sdr`, `rtl2832`), and automatically recovers/reconnects if a USB dongle drops mid-session.
 
-### Mode-S / ADS-B Decoding & Zero-Config Aircraft Tracking
+### Mode-S / ADS-B & Maritime AIS Decoding
+- **Separate or Combined Tracking (`--mode air | sea | both`)**: Track flights only (`air`), ships/boats only (`sea`), or **both together** (`both` — uses two RTL-SDR dongles in parallel when connected, or automatically time-hops between `1090 MHz` and `162 MHz` on a single dongle).
 - **CRC-24 Validation & Error Repair**: Syndrome-based 1-bit (and optional 2-bit) error correction on `DF11/17/18` frames plus ICAO address recovery on `DF0/4/5/16/20/21`.
 - **Full ADS-B / Mode-S / Comm-B Protocol Support**: Decodes callsigns & emitter categories (`TC 1–4`), surface & airborne positions (`TC 5–18`, `TC 20–22`), groundspeed, track & vertical rate (`TC 19`), squawk & emergency alerts (`TC 28`), MCP/FCU target altitude, QNH & autopilot modes (`TC 29`), operational status (`TC 31`), and `DF20/21` Comm-B BDS registers.
+- **Full AIS Maritime Support**: Decodes ITU-R M.1371 Messages `1, 2, 3, 4, 5, 18, 19, 21, 24` and NMEA `!AIVDM` sentences (MMSI, vessel name, IMO, callsign, ship type, nav status, destination, dimensions, draught, SOG, COG, and heading).
 - **Automatic Position Detection (No `--lat` / `--lon` Needed)**: Global Odd+Even **CPR** decodes exact WGS84 coordinates anywhere on Earth automatically, inferring the airspace centroid so all flights detected on your device appear immediately on the radar map.
 - **Airspace Safety & Tactical Analytics**: Live Closest Point of Approach (**CPA**) separation conflict alerts, `7500/7600/7700` emergency squawk alarms, ICAO country/military identification, and 36-sector azimuthal RF range coverage.
 
 ### Live Military Radar Web UI (`--web`)
-- **Multi-Layer Live Aircraft Tracking Maps**: Built-in Web Mercator renderer supporting **Dark Tactical** (keyless OpenStreetMap dark mode), **Street / Topo** (OpenStreetMap), **Satellite** (Esri World Imagery), and **Radar Only** offline mode — overlaid with a **60 FPS** rotating radar sweep beam and phosphor persistence.
-- **Rotated Aircraft Markers & Flight Path Drawing**: Distinct vector silhouettes (commercial jetliner, military fighter, rotorcraft, emergency diamond), 600-point altitude-colored flight trails, 3-minute predicted vectors, and an interactive **`DRAW PATH`** multi-waypoint bearing/range ruler.
-- **Flightradar-Style Aircraft & Route Dossier**: Offline airline, ICAO aircraft model (`B738`, `A20N`, `A359`, etc.), tail registration, and flight phase (`CRUISE`, `CLIMBING`, `FINAL APPROACH`), plus one-click or automatic (`--online-lookup`) origin/destination route (`ORIGIN ✈ DEST`), operator, and aircraft photo lookup via keyless public APIs.
-- **Customizable Tactical Workspace**: 4 radar phosphor themes (`Phosphor Green`, `AEGIS Cyan`, `NORAD Amber`, `Night Stealth`), **Minimize (`—`) / Maximize (`⛶`) / Reset Layout** on every panel, Web Audio radar blips & emergency chimes, DF packet spectrum, and live packet console over WebSockets (`/ws`) with HTTP fallback.
+- **In-UI Live Receiver Mode Switcher (`✈ AIR` / `⛴ SEA` / `◈ BOTH`)**: Switch live RTL-SDR tracking between flights (`1090 MHz`), ships/boats (`162 MHz AIS`), or both directly inside the Web UI top bar — no CLI flags or restart required.
+- **Live SDR Hardware Telemetry HUD**: Top-bar **SDR DEVICE** status indicator (`ONLINE` IQ throughput in `MB/s`, `RETRY`, or `ERROR`), `/api/device` JSON endpoint, and **SDR DEVICE & INTEGRITY** drawer readout (tuned frequency, sample rate, gain, DVB conflict checks, and error diagnostics).
+- **Multi-Layer Live Air & Sea Maps**: Built-in Web Mercator renderer supporting **Dark Tactical** (`MAP: DARK`), **Street / Topo** (`MAP: STREET`), **Satellite** (`MAP: SAT`), and **Radar Only** (`MAP: NONE`) offline mode — overlaid with a **60 FPS** rotating radar sweep beam and phosphor persistence.
+- **Rotated Aircraft & Vessel Markers + Path Drawing**: Distinct vector silhouettes (commercial jetliner, military fighter, rotorcraft, maritime vessels, emergency diamond), 600-point altitude-colored flight trails, 3-minute predicted vectors, chip filters (`ALL / FLIGHTS / SHIPS / MIL / EMERG`), and an interactive **`RULER`** multi-waypoint bearing/range measurement tool.
+- **Flightradar-Style Aircraft & Maritime Dossier**: Offline airline, ICAO aircraft model (`B738`, `A20N`, `A359`, etc.), tail registration, and flight phase (`CRUISE`, `CLIMBING`, `FINAL APPROACH`), plus one-click or automatic (`--online-lookup`) route/photo enrichment, and full AIS vessel specs (`MMSI`, `IMO`, ship type, nav status, destination, length × beam, draught, `SOG`, `COG`).
+- **Aligned Tactical Workspace**: Dedicated radar toolbar header bar, 4 phosphor themes (`Phosphor Green`, `AEGIS Cyan`, `NORAD Amber`, `Night Stealth`), **Minimize (`—`) / Maximize (`⛶`) / Reset Layout** on every panel, Web Audio radar blips & emergency chimes, DF packet spectrum, and live packet console over WebSockets (`/ws`) with HTTP fallback.
 
 ### Terminal Radar TUI (`--interactive`) & Standard Aviation Feeds
-- **Terminal Flight Tracker**: Rich split-screen ASCII PPI radar scope + live sortable aircraft table (`--tui-mode tactical`) or classic tabular view (`--tui-mode classic`).
-- **Standard TCP & JSON Streams**: Raw AVR (`30001/30002`), BaseStation SBS-1 (`30003`), Beast binary (`30004/30104/30005`), atomic `--write-json` (`aircraft.json`, `receiver.json`, `stats.json`), and HTTP REST (`/api/snapshot`, `/data/aircraft.json`, `/api/enrich/<icao>`).
+- **Live Interactive Terminal Radar & Hotkeys**: Rich split-screen ASCII PPI radar scope + live sortable flight & ship table (`--tui-mode tactical`) or classic tabular view (`--tui-mode classic`), with live single-key controls (no Enter required): **`1`/`A`** (AIR), **`2`/`S`** (SEA), **`3`/`B`** (BOTH), **`T`** (toggle view), **`Q`** (quit), plus a live header/footer **SDR device health** badge.
+- **Standard TCP & JSON Streams**: Raw AVR (`30001/30002`), BaseStation SBS-1 (`30003`), Beast binary (`30004/30104/30005`), AIS NMEA `!AIVDM` (`10110`), atomic `--write-json` (`aircraft.json`, `receiver.json`, `stats.json`), and HTTP REST (`/api/snapshot`, `/api/device`, `/api/mode`, `/data/aircraft.json`, `/api/enrich/<icao>`).
 
 ---
 
@@ -51,18 +57,19 @@ Monitor real-time air traffic in your browser with a **military-style PPI radar 
 ## Architecture Overview
 
 ```
-RTL-SDR (librtlsdr / rtl_sdr) ─┐
-IQ File (UC8 / SC16 / SC16Q11)─┴─▶ ModeSDemodulator (8µs Preamble + PPM)
-                                            │
-                                            ▼
-Network Feeds (AVR 30001 / Beast 30004) ─▶ Mode-S Decoder (CRC-24 + DF0..21 + TC1..31)
-                                            │
-                                            ▼
-                                     AircraftTracker (Global CPR + Auto-Center + CPA)
-                                      ├──▶ Military Radar Web UI + /ws + /data/aircraft.json
-                                      ├──▶ Rich Tactical Terminal UI (--interactive)
-                                      ├──▶ TCP Hub (30002 AVR / 30003 SBS / 30005 Beast)
-                                      └──▶ Atomic JSON Writer (--write-json)
+RTL-SDR (librtlsdr / rtl_sdr) ─┬─▶ ModeSDemodulator (1090 MHz: 8µs Preamble + PPM)
+IQ File (UC8 / SC16 / SC16Q11)─┼─▶ DualChannelAISDemodulator (162 MHz Ch A/B GMSK)
+Device Diagnostics (--device-status)
+                               │
+                               ▼
+Network Feeds (AVR / Beast / !AIVDM) ─▶ Mode-S & AIS Decoders (CRC-24 / CRC-16)
+                               │
+                               ▼
+                        AircraftTracker (Global CPR + AIS + Auto-Center + CPA)
+                         ├──▶ Military Radar Web UI + /ws + /api/device + /api/mode
+                         ├──▶ Rich Tactical Terminal UI (1/A AIR · 2/S SEA · 3/B BOTH)
+                         ├──▶ TCP Hub (30002 AVR / 30003 SBS / 30005 Beast / 10110 AIS)
+                         └──▶ Atomic JSON Writer (--write-json)
 ```
 
 ---
@@ -87,19 +94,22 @@ Network Feeds (AVR 30001 / Beast 30004) ─▶ Mode-S Decoder (CRC-24 + DF0..21 
 Ensure `librtlsdr` / `rtl-sdr` is installed on Linux (`sudo apt install rtl-sdr librtlsdr2`) and run from the repository root using `./py1090`:
 
 ```bash
-# Start Military Radar Web UI (auto-selects free port 8080..8099, auto-detects all flights)
+# Start the Military Radar Web UI (switch ✈ AIR / ⛴ SEA / ◈ BOTH right inside the Web UI)
 ./py1090 --web
 
-# Tactical Terminal Radar TUI (terminal-only by default)
+# Start Terminal Radar TUI (press 1/A=AIR, 2/S=SEA, 3/B=BOTH, T=View, Q=Quit live!)
 ./py1090 --interactive
 
 # Classic tabular terminal view
 ./py1090 --interactive --tui-mode classic
 
-# Run Tactical Terminal TUI + Web UI + Mode-S TCP networking (30001–30005) together
+# Run Terminal TUI + Web UI + Mode-S/AIS TCP networking together
 ./py1090 --interactive --web --net
 
-# Optionally provide receiver coordinates or auto-gain (-10):
+# Check RTL-SDR USB dongle health, driver conflicts & IQ streaming status
+./py1090 --device-status
+
+# Optional: pass site coordinates or auto-gain (-10):
 ./py1090 --lat 28.5562 --lon 77.1000 --gain -10 --web --web-port 8090
 ```
 
@@ -113,8 +123,8 @@ Ensure `librtlsdr` / `rtl-sdr` is installed on Linux (`sudo apt install rtl-sdr 
 ### 3. Live Refresh & Latency
 - **RF IQ Buffer**: ~65.5 ms (`262,144` bytes @ `2.0 MSPS`)
 - **TCP (`30002/30003/30005`) & `--raw`**: Immediate per decoded frame
-- **Terminal TUI (`--interactive`)**: `0.25 s` (`4 Hz`)
-- **Military Radar Web UI (`/ws`)**: `0.5 s` (`2 Hz`) WebSocket snapshot push + `60 FPS` Canvas rendering
+- **Terminal TUI (`--interactive`)**: `0.12 s` refresh poll (`6 FPS` Rich Live display) + instant keystroke switching
+- **Military Radar Web UI (`/ws`)**: `0.5 s` (`2 Hz`) WebSocket snapshot push + `60 FPS` Canvas rendering + `GET /api/device` live health
 - **Static JSON (`--write-json`)**: `1.0 s` default (configurable via `--write-json-every`)
 
 ### 4. Installation (Optional Editable Install)
@@ -145,6 +155,9 @@ No. Global Odd+Even CPR decoding automatically determines exact aircraft coordin
 
 ### Does it run on Linux and Raspberry Pi?
 Yes. Py1090 runs on any Linux host or single-board computer (such as Raspberry Pi) with Python 3.11+ and `librtlsdr` / `rtl-sdr` installed. Installing `numpy` (`pip install -e ".[dsp]"`) further accelerates IQ demodulation on low-power ARM boards.
+
+### Can I track ships & boats too, or troubleshoot my RTL-SDR dongle?
+Yes. The same RTL-SDR dongle supports VHF maritime **AIS** (`161.975 / 162.025 MHz`) — switch live between **AIR**, **SEA**, and **BOTH** inside the Web UI or Terminal TUI (`1`/`2`/`3`), or connect two dongles for simultaneous dual-band reception. Note that `1090 MHz` flights lock faster in continuous **AIR** mode (no hopping gap). To verify your dongle and check for Linux DVB driver conflicts (`dvb_usb_rtl28xxu`), run `./py1090 --device-status`.
 
 ---
 

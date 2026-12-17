@@ -104,6 +104,8 @@
 
       // Live Data
       this.aircraft = [];
+      this.vessels = [];
+      this.entityFilter = "all"; // all | flights | ships
       this.conflicts = [];
       this.polarSectors = [];
       this.selectedIcao = null;
@@ -204,11 +206,14 @@
         }
       }
       this.aircraft = snapshot.aircraft || [];
+      this.vessels = snapshot.vessels || [];
       this.conflicts = snapshot.conflicts || [];
       this.polarSectors = (snapshot.stats && snapshot.stats.polar_range_nm) || [];
 
       if (this.followSelected && this.selectedIcao) {
-        const sel = this.aircraft.find((a) => a.icao === this.selectedIcao);
+        const sel =
+          this.aircraft.find((a) => a.icao === this.selectedIcao) ||
+          this.vessels.find((v) => v.icao === this.selectedIcao);
         if (sel && sel.lat != null && sel.lon != null) {
           this.centerLat = sel.lat;
           this.centerLon = sel.lon;
@@ -461,10 +466,10 @@
         ctx.fillStyle = pal.accent + "CC";
         ctx.font = "bold 12px monospace";
         ctx.textAlign = "center";
-        const nTrk = this.aircraft.length;
+        const nTrk = this.aircraft.length + this.vessels.length;
         const msg = nTrk > 0
-          ? `TRACKING ${nTrk} AIRCRAFT — AWAITING GLOBAL CPR POSITION LOCK`
-          : "SCANNING 1090 MHz — LISTENING FOR MODE-S / ADS-B TRANSPONDERS";
+          ? `TRACKING ${this.aircraft.length} FLIGHTS / ${this.vessels.length} SHIPS — AWAITING POSITION LOCK`
+          : "SCANNING 1090 MHz / 162 MHz — LISTENING FOR ADS-B & AIS TRANSPONDERS";
         ctx.fillText(msg, w * 0.5, h * 0.5 - 16);
         ctx.restore();
         return;
@@ -519,69 +524,122 @@
         this._drawConflicts(ctx, pal, conflictIcaos);
       }
 
-      // 6. Flight Paths, Velocity Vectors, Aircraft Markers & Data Blocks
+      // 6. Flight & Maritime Vessel Paths, Vectors, Markers & Data Blocks
       this._hitTargets = [];
       const placedLabels = [];
-      for (const ac of this.aircraft) {
-        if (ac.lat == null || ac.lon == null) continue;
-        const pos = this.latLonToScreen(ac.lat, ac.lon);
-        if (pos.x < -90 || pos.x > w + 90 || pos.y < -90 || pos.y > h + 90) continue;
+      const showFlights = this.entityFilter !== "ships";
+      const showShips = this.entityFilter !== "flights";
 
-        this._hitTargets.push({ icao: ac.icao, x: pos.x, y: pos.y });
+      if (showFlights) {
+        for (const ac of this.aircraft) {
+          if (ac.lat == null || ac.lon == null) continue;
+          const pos = this.latLonToScreen(ac.lat, ac.lon);
+          if (pos.x < -90 || pos.x > w + 90 || pos.y < -90 || pos.y > h + 90) continue;
 
-        const isSel = ac.icao === this.selectedIcao;
-        const isHov = ac.icao === this.hoveredIcao;
-        const isConflict = conflictIcaos.has(ac.icao);
-        const flashAge = nowTs - (this._blipFlash.get(ac.icao) || 0);
-        const phosphorBoost = this.showSweep && flashAge < 1600 ? 1.0 - flashAge / 1600 : 0.0;
+          this._hitTargets.push({ icao: ac.icao, x: pos.x, y: pos.y });
 
-        let color = pal.accent;
-        if (ac.is_emergency) color = pal.danger;
-        else if (isConflict) color = pal.warn;
-        else if (ac.is_military) color = pal.mil;
+          const isSel = ac.icao === this.selectedIcao;
+          const isHov = ac.icao === this.hoveredIcao;
+          const isConflict = conflictIcaos.has(ac.icao);
+          const flashAge = nowTs - (this._blipFlash.get(ac.icao) || 0);
+          const phosphorBoost = this.showSweep && flashAge < 1600 ? 1.0 - flashAge / 1600 : 0.0;
 
-        // Flight Path History
-        const drawPath =
-          this.pathMode === "ALL" || (this.pathMode === "SELECTED" && (isSel || isHov));
-        if (drawPath && ac.trail && ac.trail.length > 1) {
-          this._drawFlightPath(ctx, ac, color, isSel);
+          let color = pal.accent;
+          if (ac.is_emergency) color = pal.danger;
+          else if (isConflict) color = pal.warn;
+          else if (ac.is_military) color = pal.mil;
+
+          const drawPath =
+            this.pathMode === "ALL" || (this.pathMode === "SELECTED" && (isSel || isHov));
+          if (drawPath && ac.trail && ac.trail.length > 1) {
+            this._drawFlightPath(ctx, ac, color, isSel);
+          }
+
+          const hdg = ac.track_deg != null ? ac.track_deg : ac.heading_deg;
+          if (this.showVectors && hdg != null && ac.speed_kt != null && ac.speed_kt > 20) {
+            const leadSec = isSel ? 180 : 75;
+            const leadNm = (ac.speed_kt / 3600) * leadSec;
+            const rad = hdg * DEG2RAD;
+            const vx = pos.x + leadNm * pxNm * Math.sin(rad);
+            const vy = pos.y - leadNm * pxNm * Math.cos(rad);
+            ctx.save();
+            ctx.beginPath();
+            ctx.moveTo(pos.x, pos.y);
+            ctx.lineTo(vx, vy);
+            if (isSel) ctx.setLineDash([5, 4]);
+            ctx.strokeStyle = color + (isSel ? "CC" : "99");
+            ctx.lineWidth = isSel ? 1.5 : 1.1;
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          if (phosphorBoost > 0.05 || isSel || ac.is_emergency) {
+            const haloR = ac.is_emergency ? 18 + Math.sin(nowTs * 0.01) * 4 : 13 + phosphorBoost * 7;
+            ctx.beginPath();
+            ctx.arc(pos.x, pos.y, haloR, 0, Math.PI * 2);
+            ctx.strokeStyle = color + (isSel ? "EE" : "66");
+            ctx.lineWidth = isSel ? 1.8 : 1.0;
+            ctx.stroke();
+          }
+
+          this._drawTargetSymbol(ctx, pos.x, pos.y, hdg || 0, ac, color, isSel || isHov);
+
+          if (this.labelMode !== "OFF" || isSel || ac.is_emergency) {
+            this._drawDataBlock(ctx, pos.x, pos.y, ac, color, isSel, placedLabels);
+          }
         }
+      }
 
-        // Velocity 75s Lead Vector (and 3-min dashed predicted path when selected)
-        const hdg = ac.track_deg != null ? ac.track_deg : ac.heading_deg;
-        if (this.showVectors && hdg != null && ac.speed_kt != null && ac.speed_kt > 20) {
-          const leadSec = isSel ? 180 : 75;
-          const leadNm = (ac.speed_kt / 3600) * leadSec;
-          const rad = hdg * DEG2RAD;
-          const vx = pos.x + leadNm * pxNm * Math.sin(rad);
-          const vy = pos.y - leadNm * pxNm * Math.cos(rad);
-          ctx.save();
-          ctx.beginPath();
-          ctx.moveTo(pos.x, pos.y);
-          ctx.lineTo(vx, vy);
-          if (isSel) ctx.setLineDash([5, 4]);
-          ctx.strokeStyle = color + (isSel ? "CC" : "99");
-          ctx.lineWidth = isSel ? 1.5 : 1.1;
-          ctx.stroke();
-          ctx.restore();
-        }
+      if (showShips) {
+        for (const v of this.vessels) {
+          if (v.lat == null || v.lon == null) continue;
+          const pos = this.latLonToScreen(v.lat, v.lon);
+          if (pos.x < -90 || pos.x > w + 90 || pos.y < -90 || pos.y > h + 90) continue;
 
-        // Phosphor halo
-        if (phosphorBoost > 0.05 || isSel || ac.is_emergency) {
-          const haloR = ac.is_emergency ? 18 + Math.sin(nowTs * 0.01) * 4 : 13 + phosphorBoost * 7;
-          ctx.beginPath();
-          ctx.arc(pos.x, pos.y, haloR, 0, Math.PI * 2);
-          ctx.strokeStyle = color + (isSel ? "EE" : "66");
-          ctx.lineWidth = isSel ? 1.8 : 1.0;
-          ctx.stroke();
-        }
+          this._hitTargets.push({ icao: v.icao, x: pos.x, y: pos.y });
+          const isSel = v.icao === this.selectedIcao;
+          const isHov = v.icao === this.hoveredIcao;
+          let color = "#ffaa2b";
+          if (v.is_emergency) color = pal.danger;
+          else if (v.is_military) color = pal.mil;
+          else if (v.is_aton) color = "#7ee0ff";
 
-        // Aircraft / Military Flight Marker
-        this._drawTargetSymbol(ctx, pos.x, pos.y, hdg || 0, ac, color, isSel || isHov);
+          const drawPath =
+            this.pathMode === "ALL" || (this.pathMode === "SELECTED" && (isSel || isHov));
+          if (drawPath && v.trail && v.trail.length > 1) {
+            this._drawVesselPath(ctx, v, color, isSel);
+          }
 
-        // Decluttered Data Block
-        if (this.labelMode !== "OFF" || isSel || ac.is_emergency) {
-          this._drawDataBlock(ctx, pos.x, pos.y, ac, color, isSel, placedLabels);
+          const hdg = v.track != null ? v.track : v.mag_heading;
+          if (this.showVectors && hdg != null && v.speed != null && v.speed > 1.0) {
+            const leadSec = isSel ? 600 : 300;
+            const leadNm = (v.speed / 3600) * leadSec;
+            const rad = hdg * DEG2RAD;
+            const vx = pos.x + leadNm * pxNm * Math.sin(rad);
+            const vy = pos.y - leadNm * pxNm * Math.cos(rad);
+            ctx.save();
+            ctx.beginPath();
+            ctx.moveTo(pos.x, pos.y);
+            ctx.lineTo(vx, vy);
+            ctx.strokeStyle = color + "99";
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          if (isSel || v.is_emergency) {
+            ctx.beginPath();
+            ctx.arc(pos.x, pos.y, 13, 0, Math.PI * 2);
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+          }
+
+          this._drawVesselSymbol(ctx, pos.x, pos.y, hdg || 0, v, color, isSel || isHov);
+
+          if (this.labelMode !== "OFF" || isSel || v.is_emergency) {
+            this._drawVesselDataBlock(ctx, pos.x, pos.y, v, color, isSel, placedLabels);
+          }
         }
       }
 
@@ -776,6 +834,89 @@
         ctx.fillStyle = col;
         ctx.font = "bold 9px monospace";
         ctx.fillText(txt, mx - 30, my + 2);
+      }
+      ctx.restore();
+    }
+
+    _drawVesselPath(ctx, v, color, isSelected) {
+      const pts = v.trail;
+      ctx.save();
+      ctx.beginPath();
+      pts.forEach((pt, idx) => {
+        const p = this.latLonToScreen(pt[0], pt[1]);
+        if (idx === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      });
+      const cur = this.latLonToScreen(v.lat, v.lon);
+      ctx.lineTo(cur.x, cur.y);
+      ctx.strokeStyle = isSelected ? color : "#20e3b288";
+      ctx.lineWidth = isSelected ? 2.2 : 1.4;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    _drawVesselSymbol(ctx, x, y, hdgDeg, v, color, highlighted) {
+      ctx.save();
+      ctx.translate(x, y);
+      if (highlighted) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(-11, -11, 22, 22);
+      }
+      ctx.rotate(hdgDeg * DEG2RAD);
+      ctx.fillStyle = color;
+      ctx.strokeStyle = "#080808";
+      ctx.lineWidth = 1.2;
+
+      if (v.is_aton) {
+        // Diamond buoy marker
+        ctx.beginPath();
+        ctx.moveTo(0, -6);
+        ctx.lineTo(5, 0);
+        ctx.lineTo(0, 6);
+        ctx.lineTo(-5, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        // Pointed ship/boat hull icon
+        ctx.beginPath();
+        ctx.moveTo(0, -9);
+        ctx.lineTo(4.2, -2);
+        ctx.lineTo(4.2, 7.5);
+        ctx.lineTo(-4.2, 7.5);
+        ctx.lineTo(-4.2, -2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    _drawVesselDataBlock(ctx, x, y, v, color, isSel, placedLabels) {
+      const line1 = v.label || v.mmsi;
+      const spd = v.speed != null ? `${v.speed.toFixed(1)}kt` : "--";
+      const line2 = this.labelMode === "FULL" || isSel ? `${spd} ${(v.ship_category || "SEA")}` : spd;
+      const boxW = Math.max(line1.length, line2.length) * 6.4 + 8;
+      const boxH = this.labelMode === "COMPACT" && !isSel ? 15 : 26;
+      const bx = x + 13;
+      const by = y - 18;
+      placedLabels.push({ x: bx, y: by, w: boxW, h: boxH });
+
+      ctx.save();
+      ctx.fillStyle = isSel ? "rgba(20, 14, 2, 0.92)" : "rgba(0, 0, 0, 0.68)";
+      ctx.fillRect(bx, by, boxW, boxH);
+      if (isSel) {
+        ctx.strokeStyle = color;
+        ctx.strokeRect(bx, by, boxW, boxH);
+      }
+      ctx.fillStyle = color;
+      ctx.font = "bold 10px monospace";
+      ctx.fillText(line1, bx + 4, by + 10);
+      if (this.labelMode === "FULL" || isSel) {
+        ctx.fillStyle = color + "DD";
+        ctx.font = "9px monospace";
+        ctx.fillText(line2, bx + 4, by + 21);
       }
       ctx.restore();
     }

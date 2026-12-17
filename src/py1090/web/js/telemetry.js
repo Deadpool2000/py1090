@@ -118,7 +118,7 @@
     ctx.stroke();
   }
 
-  function renderRFDrawer(stats, recentFrames) {
+  function renderRFDrawer(stats, recentFrames, device) {
     const dfEl = document.getElementById("df-bars");
     if (dfEl && stats && stats.df_counts) {
       const entries = Object.entries(stats.df_counts);
@@ -140,10 +140,25 @@
       const tot = stats.total_frames || 0;
       const bad = stats.bad_crc || 0;
       const okRate = tot + bad > 0 ? ((tot / (tot + bad)) * 100).toFixed(1) : "100.0";
+      let devHtml = "";
+      if (device) {
+        const st = device.state || "UNKNOWN";
+        const cls = st === "ONLINE" ? "badge-live" : (st === "RECONNECTING" ? "badge-warn" : (st === "ERROR" ? "badge-offline" : ""));
+        const freqTxt = device.freq_mhz != null ? `${Number(device.freq_mhz).toFixed(3)}MHz` : "---";
+        const srTxt = device.sample_rate_mhz != null ? `${Number(device.sample_rate_mhz).toFixed(2)}MSPS` : "";
+        const gainTxt = device.gain_db != null ? `${device.gain_db}dB` : "---";
+        const rateTxt = device.iq_mbps != null ? `${Number(device.iq_mbps).toFixed(2)}MB/s` : "0.00MB/s";
+        const conflicts = (device.kernel_conflicts || []).length ? ` · DVB:${device.kernel_conflicts.join(",")}` : "";
+        const errLine = device.error ? `<div class="badge-offline">SDR ERR: ${device.error}</div>` : "";
+        devHtml =
+          `<div>HW: <b class="${cls}">${st}</b> · ${device.device_name || device.backend || "SDR"} · ${rateTxt}</div>` +
+          `<div>RF: <b>${freqTxt}</b> ${srTxt} · GAIN <b>${gainTxt}</b>${conflicts}</div>` +
+          errLine;
+      }
       crcEl.innerHTML =
-        `<div>VALID: <b>${stats.valid_crc ?? 0}</b> (${okRate}%)</div>` +
-        `<div>1-BIT FIX: <b>${stats.fixed_1bit ?? 0}</b> · 2-BIT: <b>${stats.fixed_2bit ?? 0}</b></div>` +
-        `<div>BAD CRC: <b>${bad}</b> · PREAMBLES: <b>${stats.preambles_detected ?? 0}</b></div>` +
+        devHtml +
+        `<div>ADS-B OK: <b>${stats.valid_crc ?? 0}</b> (${okRate}%) · 1B: <b>${stats.fixed_1bit ?? 0}</b> · BAD: <b>${bad}</b></div>` +
+        `<div>AIS SHIPS: <b>${stats.ais_messages ?? 0}</b> (CH A:${stats.ais_ch_a ?? 0} / B:${stats.ais_ch_b ?? 0})</div>` +
         `<div>CPR G/L: <b>${stats.cpr_global_ok ?? 0}/${stats.cpr_local_ok ?? 0}</b> (REJ ${stats.cpr_rejected ?? 0})</div>`;
     }
 
@@ -153,11 +168,13 @@
         .slice(0, 14)
         .map((f) => {
           const t = new Date(f.ts * 1000).toISOString().slice(11, 21);
-          const tc = f.tc ? `TC${String(f.tc).padStart(2, "0")}` : "----";
+          const isAis = String(f.df).startsWith("AIS");
+          const dfLabel = isAis ? String(f.df) : `DF${String(f.df).padStart(2, "0")}`;
+          const tc = isAis ? `CH-${f.tc || "A"}` : (f.tc ? `TC${String(f.tc).padStart(2, "0")}` : "----");
           const fix = f.fixed ? `*FIX${f.fixed}` : "";
           return `<div class="pkt-line">
             <span class="dim">${t}</span>
-            <span>DF${String(f.df).padStart(2, "0")}</span>
+            <span>${dfLabel}</span>
             <span>${tc}</span>
             <span>${f.icao}</span>
             <span>${(f.callsign || "--------").padEnd(8, " ")}</span>

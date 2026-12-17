@@ -225,6 +225,17 @@ class RTLSDRDevice:
         self._check(self._lib.rtlsdr_set_center_freq(self._dev, int(center_freq)), "set_center_freq")
         self._check(self._lib.rtlsdr_reset_buffer(self._dev), "reset_buffer")
 
+    def reconfigure(
+        self,
+        center_freq: int,
+        sample_rate: int,
+        gain_db: float = 49.6,
+        enable_agc: bool = False,
+        ppm: int = 0,
+    ) -> None:
+        """Retune center frequency, sample rate, and gain on an open device."""
+        self._configure(center_freq, sample_rate, gain_db, enable_agc, ppm)
+
     def get_supported_gains_tenths(self) -> list[int]:
         count = int(self._lib.rtlsdr_get_tuner_gains(self._dev, None))
         if count <= 0:

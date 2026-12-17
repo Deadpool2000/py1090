@@ -188,6 +188,7 @@ class AircraftState:
         d = self.to_aircraft_json_dict(now)
         d.update(
             {
+                "entity_type": "aircraft",
                 "icao": self.icao,
                 "label": self.display_label,
                 "country": self.country,
@@ -229,6 +230,97 @@ class AircraftState:
 
 
 @dataclass(slots=True)
+class VesselState:
+    """Live fused state for a maritime ship/boat/Aid-to-Navigation tracked via AIS."""
+
+    mmsi: str
+    country: str = "Maritime"
+    iso2: str = "--"
+    name: str | None = None
+    callsign: str | None = None
+    imo: int | None = None
+    ship_type_code: int | None = None
+    ship_type: str = "Vessel"
+    ship_category: str = "OTHER"
+    is_military: bool = False
+    is_emergency: bool = False
+    is_aton: bool = False
+    nav_status: str | None = None
+    destination: str | None = None
+    draught_m: float | None = None
+    length_m: int | None = None
+    beam_m: int | None = None
+
+    speed_kt: float | None = None
+    track_deg: float | None = None
+    heading_deg: float | None = None
+    rot_deg_min: float | None = None
+
+    lat: float | None = None
+    lon: float | None = None
+    pos_timestamp: float = 0.0
+    distance_nm: float | None = None
+    bearing_deg: float | None = None
+
+    channel: str = "A"
+    messages: int = 0
+    first_seen: float = field(default_factory=time.time)
+    last_seen: float = field(default_factory=time.time)
+    rssi_samples: deque[float] = field(default_factory=lambda: deque(maxlen=16))
+    last_nmea: str = ""
+    trail: deque[TrackPoint] = field(default_factory=lambda: deque(maxlen=600))
+
+    @property
+    def avg_rssi_dbfs(self) -> float | None:
+        if not self.rssi_samples:
+            return None
+        return round(sum(self.rssi_samples) / len(self.rssi_samples), 1)
+
+    @property
+    def display_label(self) -> str:
+        return self.name or self.callsign or self.mmsi
+
+    def to_tactical_dict(self, now: float) -> dict[str, Any]:
+        return {
+            "entity_type": "vessel",
+            "icao": f"MMSI:{self.mmsi}",
+            "mmsi": self.mmsi,
+            "label": self.display_label,
+            "name": self.name,
+            "callsign": self.callsign,
+            "imo": self.imo,
+            "country": self.country,
+            "iso2": self.iso2,
+            "ship_type": self.ship_type,
+            "ship_category": self.ship_category,
+            "is_military": self.is_military,
+            "is_emergency": self.is_emergency,
+            "is_aton": self.is_aton,
+            "nav_status": self.nav_status,
+            "destination": self.destination,
+            "draught_m": self.draught_m,
+            "length_m": self.length_m,
+            "beam_m": self.beam_m,
+            "speed": round(self.speed_kt, 1) if self.speed_kt is not None else None,
+            "track": round(self.track_deg, 1) if self.track_deg is not None else None,
+            "mag_heading": round(self.heading_deg, 1) if self.heading_deg is not None else None,
+            "rot_deg_min": self.rot_deg_min,
+            "lat": round(self.lat, 6) if self.lat is not None else None,
+            "lon": round(self.lon, 6) if self.lon is not None else None,
+            "distance_nm": round(self.distance_nm, 1) if self.distance_nm is not None else None,
+            "bearing_deg": round(self.bearing_deg, 1) if self.bearing_deg is not None else None,
+            "channel": self.channel,
+            "messages": self.messages,
+            "seen": round(max(0.0, now - self.last_seen), 1),
+            "rssi": self.avg_rssi_dbfs,
+            "last_hex": self.last_nmea,
+            "altitude": 0,
+            "on_ground": False,
+            "trail": [[round(pt.lat, 5), round(pt.lon, 5), 0] for pt in self.trail],
+        }
+
+
+@dataclass(slots=True)
 class ReceiverStats:
     """Aggregate SDR & decoder performance counters."""
 
@@ -245,6 +337,9 @@ class ReceiverStats:
     cpr_rejected: int = 0
     noise_floor_dbfs: float = -55.0
     max_range_nm: float = 0.0
+    ais_messages: int = 0
+    ais_ch_a: int = 0
+    ais_ch_b: int = 0
     df_counts: dict[int, int] = field(default_factory=dict)
     polar_range_nm: list[float] = field(default_factory=lambda: [0.0] * 36)
     msg_timestamps: deque[float] = field(default_factory=lambda: deque(maxlen=2000))
@@ -277,6 +372,9 @@ class ReceiverStats:
             "noise_floor_dbfs": round(self.noise_floor_dbfs, 1),
             "max_range_nm": round(self.max_range_nm, 1),
             "msg_rate": self.msg_rate_1s(t),
+            "ais_messages": self.ais_messages,
+            "ais_ch_a": self.ais_ch_a,
+            "ais_ch_b": self.ais_ch_b,
             "df_counts": {str(k): v for k, v in sorted(self.df_counts.items())},
             "polar_range_nm": [round(r, 1) for r in self.polar_range_nm],
         }

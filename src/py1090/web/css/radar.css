@@ -115,69 +115,86 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 6px 12px;
+  gap: 8px;
+  padding: 5px 10px;
   background: var(--bg-panel);
   border-bottom: 1px solid var(--border-bright);
   box-shadow: 0 2px 16px rgba(0, 0, 0, 0.6);
   z-index: 20;
+  flex-shrink: 0;
 }
 
 .brand-cluster {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 .radar-emblem {
-  font-size: 22px;
+  font-size: 20px;
   color: var(--accent);
   text-shadow: 0 0 10px var(--accent-glow);
+  line-height: 1;
 }
 
 .brand-title {
   font-weight: 700;
-  letter-spacing: 0.14em;
-  font-size: 13px;
+  letter-spacing: 0.12em;
+  font-size: 12px;
   color: var(--accent);
+  white-space: nowrap;
 }
 
 .brand-sub {
-  font-size: 10px;
+  font-size: 9px;
   color: var(--text-dim);
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  max-width: 195px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .kpi-strip {
   display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 5px;
+  flex-wrap: nowrap;
+  align-items: center;
+  min-width: 0;
 }
 
 .kpi-box {
   display: flex;
   flex-direction: column;
-  padding: 3px 9px;
+  padding: 2px 7px;
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: 3px;
-  min-width: 78px;
+  min-width: 0;
+  white-space: nowrap;
 }
 
 .kpi-label {
-  font-size: 9px;
-  letter-spacing: 0.08em;
+  font-size: 8px;
+  letter-spacing: 0.07em;
   color: var(--text-dim);
+  line-height: 1.15;
 }
 
 .kpi-value {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
   color: var(--text);
+  line-height: 1.25;
 }
 
 .badge-live {
   color: var(--accent);
+}
+
+.badge-warn {
+  color: var(--warn);
 }
 
 .badge-offline {
@@ -187,7 +204,45 @@ body {
 .top-controls {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+}
+
+.mode-switch {
+  display: inline-flex;
+  border: 1px solid var(--border-bright);
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--bg-card);
+  flex-shrink: 0;
+}
+
+.mode-btn {
+  background: transparent;
+  color: var(--text-dim);
+  border: none;
+  border-right: 1px solid var(--border);
+  padding: 4px 7px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.mode-btn:last-child {
+  border-right: none;
+}
+
+.mode-btn:hover {
+  color: var(--accent);
+}
+
+.mode-btn.active {
+  background: var(--accent-glow);
+  color: var(--accent);
 }
 
 .hud-btn, .hud-select, .scope-btn, .scope-select {
@@ -195,11 +250,12 @@ body {
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 3px;
-  padding: 4px 9px;
+  padding: 4px 7px;
   font-size: 10px;
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   cursor: pointer;
+  white-space: nowrap;
   transition: all 0.15s ease;
 }
 
@@ -278,12 +334,12 @@ body {
 }
 
 .panel-tracks {
-  flex: 0 0 330px;
+  flex: 0 0 295px;
   border-right: 1px solid var(--border);
 }
 
 .panel-dossier {
-  flex: 0 0 325px;
+  flex: 0 0 295px;
   border-left: 1px solid var(--border);
 }
 
@@ -395,13 +451,56 @@ body.drawer-maximized .tactical-workspace {
   border: none !important;
 }
 
+/* CENTER RADAR SCOPE */
+.scope-stage {
+  flex: 1 1 auto;
+  position: relative;
+  background: var(--scope-bg);
+  overflow: hidden;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.scope-headerbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.scope-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
 .scope-win-controls {
-  position: absolute;
-  top: 10px;
-  right: 10px;
   display: flex;
   gap: 4px;
-  z-index: 6;
+  flex-shrink: 0;
+}
+
+.scope-canvas-wrap {
+  flex: 1 1 auto;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+#radar-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
 }
 
 /* TRACK FILTERS & TABLE */
@@ -513,6 +612,10 @@ body.drawer-maximized .tactical-workspace {
   color: var(--mil);
 }
 
+.track-table tbody tr.sea {
+  color: #ffc55c;
+}
+
 .track-table tbody tr.emerg {
   background: rgba(255, 59, 78, 0.22);
   color: #ffb8c0;
@@ -521,35 +624,6 @@ body.drawer-maximized .tactical-workspace {
 .track-table tbody td {
   padding: 4px 6px;
   white-space: nowrap;
-}
-
-/* CENTER RADAR SCOPE */
-.scope-stage {
-  flex: 1 1 auto;
-  position: relative;
-  background: var(--scope-bg);
-  overflow: hidden;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-}
-
-#radar-canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  cursor: crosshair;
-}
-
-.scope-toolbar {
-  position: absolute;
-  top: 10px;
-  left: 10px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  z-index: 5;
-  max-width: calc(100% - 20px);
 }
 
 .scope-readout {
@@ -580,6 +654,7 @@ body.drawer-maximized .tactical-workspace {
 }
 
 .sym-civ { color: var(--accent); font-style: normal; }
+.sym-sea { color: #ffaa2b; font-style: normal; }
 .sym-mil { color: var(--mil); font-style: normal; }
 .sym-cpa { color: var(--warn); font-style: normal; }
 .sym-emg { color: var(--danger); font-style: normal; }
@@ -810,7 +885,7 @@ body.drawer-maximized .tactical-workspace {
 
 /* BOTTOM RF TELEMETRY DRAWER */
 .rf-drawer {
-  height: 175px;
+  flex: 0 0 156px;
   background: var(--bg-panel);
   border-top: 1px solid var(--border-bright);
   display: flex;
@@ -829,18 +904,20 @@ body.drawer-maximized .tactical-workspace {
   color: var(--accent);
   background: rgba(0, 0, 0, 0.28);
   border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
 }
 
 .drawer-body {
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: 220px 210px 180px 1fr;
-  gap: 10px;
-  padding: 6px 12px;
+  grid-template-columns: 195px minmax(250px, 310px) 155px 1fr;
+  gap: 8px;
+  padding: 6px 10px;
 }
 
 .rf-drawer.is-minimized {
+  flex: 0 0 auto;
   height: auto;
 }
 
@@ -901,12 +978,13 @@ body.drawer-maximized .tactical-workspace {
 
 .crc-summary {
   font-size: 10px;
-  line-height: 1.65;
+  line-height: 1.45;
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: 3px;
-  padding: 6px 8px;
+  padding: 5px 8px;
   flex: 1;
+  overflow-y: auto;
 }
 
 #polar-canvas {
@@ -914,7 +992,7 @@ body.drawer-maximized .tactical-workspace {
   border: 1px solid var(--border);
   border-radius: 3px;
   width: 100%;
-  height: 120px;
+  height: 105px;
 }
 
 .packet-log {
@@ -934,9 +1012,11 @@ body.drawer-maximized .tactical-workspace {
   white-space: nowrap;
 }
 
-@media (max-width: 1100px) {
-  .panel-tracks { flex: 0 0 260px; }
-  .panel-dossier { flex: 0 0 270px; }
+@media (max-width: 1220px) {
+  .hud-topbar { flex-wrap: wrap; }
+  .kpi-strip { flex-wrap: wrap; }
+  .panel-tracks { flex: 0 0 255px; }
+  .panel-dossier { flex: 0 0 260px; }
 }
 
 @media (max-width: 860px) {

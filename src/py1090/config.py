@@ -30,6 +30,8 @@ class Config:
     """Runtime configuration for Py1090."""
 
     # SDR / Input settings
+    mode: str = "air"  # air | sea | both
+    device_status: bool = False
     device_index: int = 0
     gain: float = 49.6  # max tuner gain by default (use -10 for auto-gain)
     enable_agc: bool = False
@@ -38,6 +40,16 @@ class Config:
     ppm: int = 0
     sdr_backend: str = "auto"  # auto | ctypes | subprocess
     dcfilter: bool = False
+
+    # AIS Maritime (161.975 / 162.025 MHz) settings
+    ais_device_index: int | None = None
+    ais_freq: int = 162_000_000
+    ais_sample_rate: int = 288_000
+    ais_gain: float | None = None
+    ais_ppm: int | None = None
+    ais_ifile: str | None = None
+    ais_ttl: float = 300.0
+    hop_sec: float = 5.0
 
     # File playback
     ifile: str | None = None
@@ -82,6 +94,7 @@ class Config:
     net_sbs_ports: list[int] = field(default_factory=lambda: [30003])
     net_bi_ports: list[int] = field(default_factory=lambda: [30004, 30104])
     net_bo_ports: list[int] = field(default_factory=lambda: [30005])
+    net_ais_ports: list[int] = field(default_factory=lambda: [10110])
     net_heartbeat: float = 60.0
     net_verbatim: bool = False
     forward_mlat: bool = False
@@ -182,15 +195,34 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
     # Hardware / Input
     rx = parser.add_argument_group("SDR & Input Options")
+    rx.add_argument(
+        "--mode",
+        choices=["air", "sea", "both", "flight", "flights", "ship", "ships", "ais", "all"],
+        help="Tracking mode: air (1090MHz flights), sea (162MHz ships/AIS), or both",
+    )
+    rx.add_argument(
+        "--device-status",
+        "--check-device",
+        dest="device_status",
+        action="store_true",
+        help="Probe RTL-SDR USB hardware, driver conflicts, and IQ streaming health then exit",
+    )
     rx.add_argument("--device-index", type=int, help="Select RTL-SDR device index")
+    rx.add_argument("--ais-device-index", type=int, help="Select dedicated RTL-SDR index for AIS (used in --mode sea/both)")
     rx.add_argument("--gain", type=float, help="Set tuner gain in dB (-10 for auto-gain)")
+    rx.add_argument("--ais-gain", type=float, help="Set AIS tuner gain in dB (defaults to --gain)")
     rx.add_argument("--enable-agc", action="store_true", help="Enable RTL2832 digital AGC")
     rx.add_argument("--freq", type=int, help="Center frequency in Hz")
+    rx.add_argument("--ais-freq", type=int, help="AIS center frequency in Hz (default 162000000)")
     rx.add_argument("--sample-rate", type=int, choices=[2000000, 2400000], help="IQ sample rate (Hz)")
+    rx.add_argument("--ais-sample-rate", type=int, choices=[288000, 960000], help="AIS IQ sample rate (Hz)")
     rx.add_argument("--ppm", type=int, help="Frequency correction in PPM")
+    rx.add_argument("--ais-ppm", type=int, help="AIS frequency correction in PPM")
+    rx.add_argument("--hop-sec", type=float, help="Time-share dwell seconds per band when --mode both uses 1 dongle")
     rx.add_argument("--sdr-backend", choices=["auto", "ctypes", "subprocess"], help="RTL-SDR acquisition backend")
     rx.add_argument("--dcfilter", action="store_true", help="Apply DC offset removal filter")
     rx.add_argument("--ifile", type=str, help="Read IQ samples from file (or '-' for stdin)")
+    rx.add_argument("--ais-ifile", type=str, help="Read AIS IQ or !AIVDM NMEA file")
     rx.add_argument("--iformat", choices=["UC8", "SC16", "SC16Q11"], help="Input IQ sample format")
     rx.add_argument("--throttle", action="store_true", help="Play back file in real time")
 
@@ -234,6 +266,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     net.add_argument("--net-sbs-port", type=str, help="BaseStation/SBS-1 output port(s), comma-separated")
     net.add_argument("--net-bi-port", type=str, help="Beast binary input port(s), comma-separated")
     net.add_argument("--net-bo-port", type=str, help="Beast binary output port(s), comma-separated")
+    net.add_argument("--net-ais-port", type=str, help="AIS NMEA !AIVDM TCP port(s), comma-separated")
     net.add_argument("--net-heartbeat", type=float, help="TCP heartbeat interval in seconds (0=off)")
     net.add_argument("--net-verbatim", action="store_true", help="Forward uncorrected messages verbatim")
     net.add_argument("--forward-mlat", action="store_true", help="Forward received MLAT messages")
@@ -271,8 +304,9 @@ def parse_config(argv: list[str] | None = None) -> Config:
 
     # Overlay CLI options explicitly passed
     scalar_fields = [
-        "device_index", "gain", "freq", "sample_rate", "ppm", "sdr_backend",
-        "ifile", "iformat", "site_name", "lat", "lon", "max_range_nm",
+        "mode", "device_index", "ais_device_index", "gain", "ais_gain", "freq", "ais_freq",
+        "sample_rate", "ais_sample_rate", "ppm", "ais_ppm", "hop_sec", "sdr_backend",
+        "ifile", "ais_ifile", "iformat", "site_name", "lat", "lon", "max_range_nm",
         "fix_crc", "show_only", "debug", "tui_mode", "interactive_rows",
         "interactive_ttl", "stats_every", "net_bind_address", "net_heartbeat",
         "write_json", "write_json_every", "json_location_accuracy", "web",
@@ -286,7 +320,7 @@ def parse_config(argv: list[str] | None = None) -> Config:
                 cfg.web_port_explicit = True
 
     bool_true_fields = [
-        "enable_agc", "dcfilter", "throttle",
+        "device_status", "enable_agc", "dcfilter", "throttle",
         "fix_two_bits", "no_crc_check", "modeac", "metric", "gnss", "onlyaddr",
         "interactive", "interactive_rtl1090", "raw", "mlat", "quiet", "stats",
         "net", "net_only", "net_verbatim", "forward_mlat", "online_lookup",
@@ -301,10 +335,21 @@ def parse_config(argv: list[str] | None = None) -> Config:
         ("net_sbs_port", "net_sbs_ports"),
         ("net_bi_port", "net_bi_ports"),
         ("net_bo_port", "net_bo_ports"),
+        ("net_ais_port", "net_ais_ports"),
     ]:
         val = getattr(ns, arg_name, None)
         if val is not None:
             setattr(cfg, attr_name, _parse_ports(val))
+
+    mode_aliases = {
+        "flight": "air",
+        "flights": "air",
+        "ship": "sea",
+        "ships": "sea",
+        "ais": "sea",
+        "all": "both",
+    }
+    cfg.mode = mode_aliases.get(cfg.mode, cfg.mode)
 
     if cfg.interactive:
         cfg.throttle = True

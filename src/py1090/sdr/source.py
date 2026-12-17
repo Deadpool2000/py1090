@@ -17,6 +17,10 @@ from .rtlsdr_ctypes import RTLSDRDevice, RTLSDRNotFoundError
 class BaseIQSource(ABC):
     """Abstract stream of raw IQ byte chunks."""
 
+    def request_stop(self) -> None:
+        """Signal the reader loop to stop without closing active handles mid-read."""
+        self._stopped = True
+
     @abstractmethod
     def chunks(self, chunk_size: int = 262_144) -> Iterator[bytes]:
         """Yield raw IQ byte buffers until EOF or stopped."""
@@ -61,9 +65,25 @@ class RTLSDRSource(BaseIQSource):
         while not self._stopped:
             yield self._dev.read_sync(chunk_size)
 
+    def read_chunk(self, chunk_size: int = 262_144) -> bytes:
+        return self._dev.read_sync(chunk_size)
+
+    def reconfigure(
+        self,
+        freq: int,
+        sample_rate: int,
+        gain_db: float = 49.6,
+        enable_agc: bool = False,
+        ppm: int = 0,
+    ) -> None:
+        self._dev.reconfigure(freq, sample_rate, gain_db, enable_agc, ppm)
+
     def close(self) -> None:
         self._stopped = True
         self._dev.close()
+
+    def __del__(self) -> None:
+        pass
 
 
 class RTLSubprocessSource(BaseIQSource):
@@ -174,12 +194,28 @@ class IQFileSource(BaseIQSource):
             self._fh.close()
 
 
-def create_iq_source(cfg: Config) -> BaseIQSource:
-    """Instantiate the configured IQ source from CLI/TOML settings."""
-    if cfg.ifile:
+def create_iq_source(
+    cfg: Config,
+    *,
+    device_index: int | None = None,
+    freq: int | None = None,
+    sample_rate: int | None = None,
+    gain_db: float | None = None,
+    ppm: int | None = None,
+    ifile: str | None = None,
+) -> BaseIQSource:
+    """Instantiate an IQ source using explicit overrides or Config defaults."""
+    target_ifile = ifile if ifile is not None else cfg.ifile
+    target_sr = sample_rate if sample_rate is not None else cfg.sample_rate
+    target_freq = freq if freq is not None else cfg.freq
+    target_idx = device_index if device_index is not None else cfg.device_index
+    target_gain = gain_db if gain_db is not None else cfg.gain
+    target_ppm = ppm if ppm is not None else cfg.ppm
+
+    if target_ifile:
         return IQFileSource(
-            path=cfg.ifile,
-            sample_rate=cfg.sample_rate,
+            path=target_ifile,
+            sample_rate=target_sr,
             iformat=cfg.iformat,
             throttle=cfg.throttle,
         )
@@ -188,21 +224,21 @@ def create_iq_source(cfg: Config) -> BaseIQSource:
     if backend in ("auto", "ctypes"):
         try:
             return RTLSDRSource(
-                device_index=cfg.device_index,
-                freq=cfg.freq,
-                sample_rate=cfg.sample_rate,
-                gain_db=cfg.gain,
+                device_index=target_idx,
+                freq=target_freq,
+                sample_rate=target_sr,
+                gain_db=target_gain,
                 enable_agc=cfg.enable_agc,
-                ppm=cfg.ppm,
+                ppm=target_ppm,
             )
         except Exception:
             if backend == "ctypes":
                 raise
 
     return RTLSubprocessSource(
-        device_index=cfg.device_index,
-        freq=cfg.freq,
-        sample_rate=cfg.sample_rate,
-        gain_db=cfg.gain,
-        ppm=cfg.ppm,
+        device_index=target_idx,
+        freq=target_freq,
+        sample_rate=target_sr,
+        gain_db=target_gain,
+        ppm=target_ppm,
     )
