@@ -117,7 +117,20 @@ def probe_rtlsdr_environment(
     target = next((d for d in report["devices"] if d["index"] == device_index), report["devices"][0])
     if test_open and not (target.get("open_ok") and target.get("read_ok")):
         err = target.get("open_error") or "IQ read returned 0 bytes"
-        if conflicts:
+        if "code -3" in err or "permission" in err.lower():
+            report["status"] = "PERMISSION_DENIED"
+            report["message"] = (
+                f"RTL-SDR #{target['index']} ({target['name']}) USB access denied ({err})."
+            )
+            report["remediation"] = [
+                "Install udev rules for RTL-SDR (0bda:2832 & 0bda:2838): "
+                "printf 'SUBSYSTEM==\"usb\", ATTRS{idVendor}==\"0bda\", ATTRS{idProduct}==\"2838\", GROUP=\"plugdev\", MODE=\"0666\"\\n"
+                "SUBSYSTEM==\"usb\", ATTRS{idVendor}==\"0bda\", ATTRS{idProduct}==\"2832\", GROUP=\"plugdev\", MODE=\"0666\"\\n' "
+                "| sudo tee /etc/udev/rules.d/20-rtlsdr.rules",
+                "Reload udev & add your user to plugdev: sudo udevadm control --reload-rules && sudo udevadm trigger && sudo usermod -aG plugdev $USER",
+                "Unplug and re-plug the RTL-SDR USB dongle (or log out and back in), then re-run `py1090 --device-status`.",
+            ]
+        elif conflicts:
             report["status"] = "KERNEL_DRIVER_CONFLICT"
             report["message"] = (
                 f"RTL-SDR #{target['index']} ({target['name']}) failed to open/stream ({err}) "

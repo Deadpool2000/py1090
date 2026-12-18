@@ -8,7 +8,7 @@ import sys
 from .config import parse_config
 from .core.engine import Py1090Engine
 from .sdr.diagnostics import format_device_report, probe_rtlsdr_environment
-from .sdr.rtlsdr_ctypes import RTLSDRNotFoundError
+from .sdr.rtlsdr_ctypes import RTLSDRCommandError, RTLSDRNotFoundError
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -27,6 +27,22 @@ def main(argv: list[str] | None = None) -> int:
     engine = Py1090Engine(cfg)
     try:
         return asyncio.run(engine.run())
+    except RTLSDRCommandError as exc:
+        msg = str(exc)
+        print(f"[py1090] RTL-SDR device error: {msg}", file=sys.stderr)
+        if "code -3" in msg:
+            print(
+                "USB permission denied (usb_open error -3). Install udev rules & reload:\n"
+                "  printf 'SUBSYSTEM==\"usb\", ATTRS{idVendor}==\"0bda\", ATTRS{idProduct}==\"2838\", GROUP=\"plugdev\", MODE=\"0666\"\\n"
+                "SUBSYSTEM==\"usb\", ATTRS{idVendor}==\"0bda\", ATTRS{idProduct}==\"2832\", GROUP=\"plugdev\", MODE=\"0666\"\\n' "
+                "| sudo tee /etc/udev/rules.d/20-rtlsdr.rules\n"
+                "  sudo udevadm control --reload-rules && sudo udevadm trigger\n"
+                "Then unplug and replug the RTL-SDR dongle (or run `py1090 --device-status`).",
+                file=sys.stderr,
+            )
+        else:
+            print("Run `py1090 --device-status` for driver & USB diagnostics.", file=sys.stderr)
+        return 1
     except RTLSDRNotFoundError as exc:
         print(
             f"[py1090] {exc}\n"

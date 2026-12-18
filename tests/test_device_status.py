@@ -16,7 +16,7 @@ from py1090.sdr.diagnostics import (
     format_device_report,
     probe_rtlsdr_environment,
 )
-from py1090.sdr.rtlsdr_ctypes import RTLSDRDeviceInfo, RTLSDRNotFoundError
+from py1090.sdr.rtlsdr_ctypes import RTLSDRCommandError, RTLSDRDeviceInfo, RTLSDRNotFoundError
 from py1090.tui.terminal import TacticalTerminalUI
 
 
@@ -52,6 +52,22 @@ class TestDeviceDiagnosticsAndStatus(unittest.TestCase):
             rep = probe_rtlsdr_environment()
         self.assertFalse(rep["ready"])
         self.assertEqual(rep["status"], "LIB_MISSING")
+
+    def test_probe_permission_denied_error_minus_3(self) -> None:
+        fake_info = RTLSDRDeviceInfo(index=0, name="Generic RTL2832U OEM")
+        with (
+            patch("py1090.sdr.diagnostics.load_librtlsdr", return_value=object()),
+            patch("py1090.sdr.diagnostics.list_rtlsdr_devices", return_value=[fake_info]),
+            patch("py1090.sdr.diagnostics.detect_dvb_kernel_conflicts", return_value=[]),
+            patch(
+                "py1090.sdr.diagnostics.RTLSDRDevice",
+                side_effect=RTLSDRCommandError("rtlsdr_open(0) failed with code -3"),
+            ),
+        ):
+            rep = probe_rtlsdr_environment(test_open=True)
+        self.assertFalse(rep["ready"])
+        self.assertEqual(rep["status"], "PERMISSION_DENIED")
+        self.assertIn("20-rtlsdr.rules", " ".join(rep["remediation"]))
 
     def test_probe_ready_device(self) -> None:
         fake_info = RTLSDRDeviceInfo(index=0, name="Generic RTL2832U OEM", manufacturer="Realtek", product="RTL2838UHIDIR", serial="00000001")

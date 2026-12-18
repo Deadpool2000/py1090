@@ -96,6 +96,13 @@ sudo apt update
 sudo apt install -y git python3 python3-venv python3-pip rtl-sdr librtlsdr2
 ```
 
+*(If you see **`usb_open error -3`** permission denied, install RTL-SDR udev rules, reload, and replug your dongle:)*
+```bash
+printf 'SUBSYSTEM=="usb", ATTRS{idVendor}=="0bda", ATTRS{idProduct}=="2838", GROUP="plugdev", MODE="0666"\nSUBSYSTEM=="usb", ATTRS{idVendor}=="0bda", ATTRS{idProduct}=="2832", GROUP="plugdev", MODE="0666"\n' | sudo tee /etc/udev/rules.d/20-rtlsdr.rules
+sudo udevadm control --reload-rules && sudo udevadm trigger
+sudo usermod -aG plugdev "$USER"
+```
+
 ### 2. Clone the Repository, Create a Virtual Environment & Install
 ```bash
 # Clone the repository and move into the project directory

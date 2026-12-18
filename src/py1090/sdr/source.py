@@ -11,7 +11,7 @@ import time
 from typing import Iterator
 
 from ..config import Config
-from .rtlsdr_ctypes import RTLSDRDevice, RTLSDRNotFoundError
+from .rtlsdr_ctypes import RTLSDRCommandError, RTLSDRDevice, RTLSDRNotFoundError
 
 
 class BaseIQSource(ABC):
@@ -231,6 +231,8 @@ def create_iq_source(
                 enable_agc=cfg.enable_agc,
                 ppm=target_ppm,
             )
+        except RTLSDRCommandError:
+            raise
         except Exception:
             if backend == "ctypes":
                 raise
