@@ -3,6 +3,10 @@
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11+-blue.svg)](https://www.python.org/)
 
+<p align="center">
+  <img src="src/media/main.png" alt="Py1090 Military Tactical Radar Web UI showing live RTL-SDR ADS-B flight tracking, AEGIS Cyan theme, flight trails, and SDR device telemetry" width="900">
+</p>
+
 **Py1090** is an open-source **Python 1090 MHz ADS-B flight tracker & 162 MHz AIS ship tracker** with a **live military tactical radar map** built for **RTL-SDR (RTL2832U / R820T2)** software-defined radio dongles, IQ captures, and Mode-S/NMEA network feeds on **Linux and Raspberry Pi** — with **zero API keys required**.
 
 Monitor real-time **air and sea traffic** in your browser with a **military-style PPI radar Web UI** (live dark/street/satellite maps, aircraft & vessel markers, altitude-colored flight trails, Flightradar-style aircraft/route dossiers, and live SDR hardware telemetry) or directly in your terminal using a **Rich Tactical TUI**.

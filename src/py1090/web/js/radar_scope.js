@@ -98,7 +98,7 @@
       this.showPolar = true;
       this.showGrid = true;
       this.showCPA = true;
-      this.metric = false;
+      this.unitMode = "aviation";
       this.rulerMode = false;
       this.followSelected = false;
 
@@ -752,7 +752,8 @@
         ctx.lineWidth = 1;
         ctx.stroke();
 
-        const labelVal = this.metric ? `${Math.round(r * 1.852)}km` : `${r}NM`;
+        const u = window.Py1090Telemetry.getUnitProfile(this.unitMode);
+        const labelVal = `${Math.round(r * u.distFactor)}${u.distUnit}`;
         ctx.fillStyle = pal.textDim;
         ctx.fillText(labelVal, sitePt.x + 4, sitePt.y - rad + 11);
       }
@@ -826,7 +827,8 @@
 
         const mx = (pa.x + pb.x) * 0.5;
         const my = (pa.y + pb.y) * 0.5;
-        const txt = `CPA ${c.cpa_nm.toFixed(1)}NM`;
+        const u = window.Py1090Telemetry.getUnitProfile(this.unitMode);
+        const txt = `CPA ${(c.cpa_nm * u.distFactor).toFixed(1)}${u.distUnit}`;
         ctx.fillStyle = "rgba(0,0,0,0.82)";
         ctx.fillRect(mx - 34, my - 9, 68, 15);
         ctx.strokeStyle = col;
@@ -894,8 +896,9 @@
     }
 
     _drawVesselDataBlock(ctx, x, y, v, color, isSel, placedLabels) {
+      const u = window.Py1090Telemetry.getUnitProfile(this.unitMode);
       const line1 = v.label || v.mmsi;
-      const spd = v.speed != null ? `${v.speed.toFixed(1)}kt` : "--";
+      const spd = v.speed != null ? `${(v.speed * u.speedFactor).toFixed(1)}${u.speedUnit}` : "--";
       const line2 = this.labelMode === "FULL" || isSel ? `${spd} ${(v.ship_category || "SEA")}` : spd;
       const boxW = Math.max(line1.length, line2.length) * 6.4 + 8;
       const boxH = this.labelMode === "COMPACT" && !isSel ? 15 : 26;
@@ -998,18 +1001,19 @@
     }
 
     _drawDataBlock(ctx, x, y, ac, color, isSel, placedLabels) {
+      const u = window.Py1090Telemetry.getUnitProfile(this.unitMode);
       const label = ac.label || ac.icao;
       const altVal = ac.on_ground
         ? "GND"
         : ac.altitude != null
-        ? this.metric
-          ? `${Math.round(ac.altitude * 0.3048)}m`
-          : `FL${String(Math.round(ac.altitude / 100)).padStart(3, "0")}`
+        ? u.useFL
+          ? `FL${String(Math.round(ac.altitude / 100)).padStart(3, "0")}`
+          : `${Math.round(ac.altitude * u.altFactor)}${u.altUnit}`
         : "---";
       const vrArrow = ac.vert_rate > 180 ? "↑" : ac.vert_rate < -180 ? "↓" : "";
       const spdVal =
         ac.speed != null
-          ? Math.round(this.metric ? ac.speed * 1.852 : ac.speed)
+          ? Math.round(ac.speed * u.speedFactor)
           : "--";
       const line1 = label;
       const line2 =

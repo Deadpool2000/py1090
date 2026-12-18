@@ -87,6 +87,7 @@ class TestWebAndJsonIntegration(unittest.IsolatedAsyncioTestCase):
             html = body_html.decode("utf-8")
             self.assertIn("PY1090", html)
             self.assertIn("rx-mode-switch", html)
+            self.assertIn("dos-unit-select", html)
 
             async with websockets.connect(f"ws://{host}:{port}/ws") as ws:
                 raw_msg = await asyncio.wait_for(ws.recv(), timeout=3.0)

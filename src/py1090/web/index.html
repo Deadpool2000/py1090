@@ -194,6 +194,16 @@
         <span class="rail-text">DOSSIER</span>
       </div>
 
+      <div class="dossier-unit-bar">
+        <span class="dim mono">DISPLAY UNITS</span>
+        <select id="dos-unit-select" class="hud-select small" title="Switch Flight &amp; Boat Units (NM, KM, Miles, Metric)">
+          <option value="aviation">AVIATION (NM · FT · KT)</option>
+          <option value="metric">METRIC (KM · M · KM/H)</option>
+          <option value="miles">STATUTE (MI · FT · MPH)</option>
+          <option value="si">SI / M/S (KM · M · M/S)</option>
+        </select>
+      </div>
+
       <div id="dossier-empty" class="dossier-empty">
         <div class="crosshair-icon">⌖</div>
         <div>NO TARGET DESIGNATED</div>
@@ -243,7 +253,7 @@
           <div class="tel-card">
             <span class="tel-lbl">VERT RATE</span>
             <span class="tel-val mono" id="dos-vr">---</span>
-            <span class="tel-sub mono">FT/MIN</span>
+            <span class="tel-sub mono" id="dos-vr-unit">FT/MIN</span>
           </div>
           <div class="tel-card">
             <span class="tel-lbl">GROUNDSPEED</span>

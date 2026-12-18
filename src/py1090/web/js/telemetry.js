@@ -1,6 +1,75 @@
 "use strict";
 
 (function (global) {
+  const UNIT_PROFILES = {
+    aviation: {
+      label: "NM / FT",
+      distFactor: 1.0,
+      distUnit: "NM",
+      altFactor: 1.0,
+      altUnit: "ft",
+      speedFactor: 1.0,
+      speedUnit: "kt",
+      vrFactor: 1.0,
+      vrUnit: "FT/MIN",
+      vrDecimals: 0,
+      lenFactor: 1.0,
+      lenUnit: "m",
+      useFL: true,
+    },
+    metric: {
+      label: "KM / M",
+      distFactor: 1.852,
+      distUnit: "km",
+      altFactor: 0.3048,
+      altUnit: "m",
+      speedFactor: 1.852,
+      speedUnit: "km/h",
+      vrFactor: 0.00508,
+      vrUnit: "M/S",
+      vrDecimals: 1,
+      lenFactor: 1.0,
+      lenUnit: "m",
+      useFL: false,
+    },
+    miles: {
+      label: "MI / FT",
+      distFactor: 1.15078,
+      distUnit: "mi",
+      altFactor: 1.0,
+      altUnit: "ft",
+      speedFactor: 1.15078,
+      speedUnit: "mph",
+      vrFactor: 1.0,
+      vrUnit: "FT/MIN",
+      vrDecimals: 0,
+      lenFactor: 3.28084,
+      lenUnit: "ft",
+      useFL: false,
+    },
+    si: {
+      label: "KM / M/S",
+      distFactor: 1.852,
+      distUnit: "km",
+      altFactor: 0.3048,
+      altUnit: "m",
+      speedFactor: 0.514444,
+      speedUnit: "m/s",
+      vrFactor: 0.00508,
+      vrUnit: "M/S",
+      vrDecimals: 1,
+      lenFactor: 1.0,
+      lenUnit: "m",
+      useFL: false,
+    },
+  };
+
+  function getUnitProfile(unitMode) {
+    if (unitMode === true) return UNIT_PROFILES.metric;
+    if (unitMode === false || !unitMode) return UNIT_PROFILES.aviation;
+    return UNIT_PROFILES[unitMode] || UNIT_PROFILES.aviation;
+  }
+
   function getThemePalette() {
     const cs = getComputedStyle(document.documentElement);
     return {
@@ -15,12 +84,13 @@
     };
   }
 
-  function renderAltSparkline(canvas, altHistory, metric) {
+  function renderAltSparkline(canvas, altHistory, unitMode) {
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     const w = canvas.width;
     const h = canvas.height;
     const pal = getThemePalette();
+    const u = getUnitProfile(unitMode);
 
     ctx.clearRect(0, 0, w, h);
     if (!altHistory || altHistory.length < 2) {
@@ -70,9 +140,9 @@
     // Min/Max labels
     ctx.fillStyle = pal.textDim;
     ctx.font = "9px monospace";
-    const unit = metric ? "m" : "ft";
-    const dispMax = metric ? Math.round(maxA * 0.3048) : Math.round(maxA);
-    const dispMin = metric ? Math.round(minA * 0.3048) : Math.round(minA);
+    const unit = u.altUnit;
+    const dispMax = Math.round(maxA * u.altFactor);
+    const dispMin = Math.round(minA * u.altFactor);
     ctx.fillText(`${dispMax}${unit}`, 4, 10);
     ctx.fillText(`${dispMin}${unit}`, 4, h - 3);
   }
@@ -233,6 +303,8 @@
   }
 
   global.Py1090Telemetry = {
+    UNIT_PROFILES,
+    getUnitProfile,
     getThemePalette,
     renderAltSparkline,
     renderPolarCoverage,

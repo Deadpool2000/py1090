@@ -280,7 +280,8 @@ body {
   cursor: not-allowed;
 }
 
-.hud-btn.small {
+.hud-btn.small,
+.hud-select.small {
   padding: 2px 7px;
   font-size: 9px;
 }
@@ -658,6 +659,19 @@ body.drawer-maximized .tactical-workspace {
 .sym-mil { color: var(--mil); font-style: normal; }
 .sym-cpa { color: var(--warn); font-style: normal; }
 .sym-emg { color: var(--danger); font-style: normal; }
+
+.dossier-unit-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(0, 0, 0, 0.22);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  flex-shrink: 0;
+}
 
 /* DOSSIER */
 .dossier-empty {

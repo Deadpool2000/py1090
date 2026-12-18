@@ -2,11 +2,15 @@
 
 (function () {
   const {
+    UNIT_PROFILES,
+    getUnitProfile,
     renderAltSparkline,
     renderPolarCoverage,
     renderRFDrawer,
     TacticalAudio,
   } = window.Py1090Telemetry;
+
+  const UNIT_ORDER = ["aviation", "metric", "miles", "si"];
 
   const state = {
     snapshot: null,
@@ -17,10 +21,14 @@
     altMax: 60000,
     sortKey: "messages",
     sortAsc: false,
-    metric: false,
+    unitMode: "aviation",
     enrichCache: new Map(),
     enrichLoading: new Set(),
   };
+
+  function units() {
+    return getUnitProfile(state.unitMode);
+  }
 
   const audio = new TacticalAudio();
   const scopeCanvas = document.getElementById("radar-canvas");
@@ -30,7 +38,8 @@
     onRangeChange: (nm) => updateRangeLabel(nm),
     onCursorMove: (lat, lon, brg, rng) => {
       document.getElementById("cursor-coords").textContent = `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
-      const rngTxt = state.metric ? `${(rng * 1.852).toFixed(1)} KM` : `${rng.toFixed(1)} NM`;
+      const u = units();
+      const rngTxt = `${(rng * u.distFactor).toFixed(1)} ${u.distUnit.toUpperCase()}`;
       document.getElementById("cursor-brg-rng").textContent = `${String(Math.round(brg)).padStart(3, "0")}° / ${rngTxt}`;
     },
     onRulerUpdate: (brg, rng, count) => {
@@ -44,7 +53,8 @@
       if (count === 1 || brg == null) {
         txt.textContent = "WPT1 SET — CLICK NEXT WAYPOINT (DBL-CLICK TO CLEAR)";
       } else {
-        const rngTxt = state.metric ? `${(rng * 1.852).toFixed(1)} KM` : `${rng.toFixed(1)} NM`;
+        const u = units();
+        const rngTxt = `${(rng * u.distFactor).toFixed(1)} ${u.distUnit.toUpperCase()}`;
         txt.textContent = `${count} WPTS · LEG ${String(Math.round(brg)).padStart(3, "0")}° · TOTAL ${rngTxt}`;
       }
     },
@@ -54,8 +64,21 @@
   });
 
   function updateRangeLabel(nm) {
-    const val = state.metric ? `${Math.round(nm * 1.852)} KM` : `${Math.round(nm)} NM`;
+    const u = units();
+    const val = `${Math.round(nm * u.distFactor)} ${u.distUnit.toUpperCase()}`;
     document.getElementById("scope-range-nm").textContent = val;
+  }
+
+  function setUnitMode(mode) {
+    state.unitMode = UNIT_PROFILES[mode] ? mode : "aviation";
+    scope.unitMode = state.unitMode;
+    const u = units();
+    const btn = document.getElementById("btn-units");
+    if (btn) btn.textContent = u.label;
+    const sel = document.getElementById("dos-unit-select");
+    if (sel && sel.value !== state.unitMode) sel.value = state.unitMode;
+    updateRangeLabel(scope.rangeNm);
+    renderAll();
   }
 
   function fetchFlightEnrichment(icao, callsign) {
@@ -160,24 +183,23 @@
           .filter(Boolean)
           .join(" ");
 
+        const u = units();
         const altStr = isSea
           ? (t.ship_category || "SEA")
           : t.on_ground
           ? "GND"
           : typeof t.altitude === "number"
-          ? state.metric
-            ? `${Math.round(t.altitude * 0.3048)}m`
-            : `${t.altitude}`
+          ? `${Math.round(t.altitude * u.altFactor)}${u.altUnit === "m" ? "m" : ""}`
           : "---";
         const spdStr =
           t.speed != null
             ? isSea
-              ? (state.metric ? (t.speed * 1.852).toFixed(1) : t.speed.toFixed(1))
-              : Math.round(state.metric ? t.speed * 1.852 : t.speed)
+              ? (t.speed * u.speedFactor).toFixed(1)
+              : Math.round(t.speed * u.speedFactor)
             : "---";
         const rngStr =
           t.distance_nm != null
-            ? (state.metric ? t.distance_nm * 1.852 : t.distance_nm).toFixed(1)
+            ? (t.distance_nm * u.distFactor).toFixed(1)
             : "---";
         const sigStr = t.rssi != null ? t.rssi.toFixed(0) : "---";
         const col2 = isSea ? "AIS" : (t.squawk || "----");
@@ -221,9 +243,11 @@
     emptyEl.classList.add("hidden");
     contentEl.classList.remove("hidden");
 
+    const u = units();
     const isSea = ac.entity_type === "vessel";
     const fr24Btn = document.getElementById("btn-fetch-fr24");
     const sparkEl = document.getElementById("alt-sparkline");
+    const vrUnitEl = document.getElementById("dos-vr-unit");
 
     if (isSea) {
       document.getElementById("dos-photo-wrap").classList.add("hidden");
@@ -235,9 +259,11 @@
       document.getElementById("dos-icao-line").textContent =
         `MMSI ${ac.mmsi}${ac.imo ? " · IMO " + ac.imo : ""}${ac.callsign ? " · CALL " + ac.callsign : ""} · ${ac.country}`;
       document.getElementById("dos-phase").textContent = (ac.nav_status || "AT SEA").toUpperCase();
-      const dims = ac.length_m ? `${ac.length_m}m × ${ac.beam_m || "?"}m` : "---";
+      const fmtLen = (m) => (m != null ? `${Math.round(m * u.lenFactor)}${u.lenUnit}` : "?");
+      const dims = ac.length_m ? `${fmtLen(ac.length_m)} × ${fmtLen(ac.beam_m)}` : "---";
+      const draughtStr = ac.draught_m != null ? `${(ac.draught_m * u.lenFactor).toFixed(1)}${u.lenUnit}` : "---";
       document.getElementById("dos-model-line").textContent =
-        `DIM: ${dims} · DRAUGHT: ${ac.draught_m != null ? ac.draught_m + "m" : "---"} · AIS CH ${ac.channel || "A"}`;
+        `DIM: ${dims} · DRAUGHT: ${draughtStr} · AIS CH ${ac.channel || "A"}`;
 
       const badges = [`<span class="tbadge">AIS VESSEL</span>`];
       if (ac.is_emergency) badges.push(`<span class="tbadge emerg">AIS SOS</span>`);
@@ -247,11 +273,10 @@
       document.getElementById("dos-alt").textContent = "SEA LEVEL";
       document.getElementById("dos-alt-src").textContent = ac.ship_category || "MARITIME";
       document.getElementById("dos-vr").textContent = ac.rot_deg_min != null ? `${ac.rot_deg_min}°/m` : "---";
+      if (vrUnitEl) vrUnitEl.textContent = "RATE OF TURN";
       document.getElementById("dos-spd").textContent =
         ac.speed != null
-          ? state.metric
-            ? `${(ac.speed * 1.852).toFixed(1)} km/h`
-            : `${ac.speed.toFixed(1)} kt`
+          ? `${(ac.speed * u.speedFactor).toFixed(1)} ${u.speedUnit}`
           : "---";
       document.getElementById("dos-ias").textContent = "SOG";
       const hdg = ac.track != null ? ac.track : ac.mag_heading;
@@ -259,9 +284,7 @@
 
       const rngTxt =
         ac.distance_nm != null
-          ? state.metric
-            ? `${(ac.distance_nm * 1.852).toFixed(1)} km`
-            : `${ac.distance_nm.toFixed(1)} NM`
+          ? `${(ac.distance_nm * u.distFactor).toFixed(1)} ${u.distUnit}`
           : "---";
       const brgTxt = ac.bearing_deg != null ? `${String(Math.round(ac.bearing_deg)).padStart(3, "0")}°` : "---";
       document.getElementById("dos-brg-rng").textContent = `${brgTxt} / ${rngTxt}`;
@@ -269,11 +292,11 @@
       document.getElementById("dos-sqk-sig").textContent = `CH ${ac.channel || "A"} · ${ac.rssi != null ? ac.rssi.toFixed(1) + "dB" : "---"}`;
       document.getElementById("dos-msgs").textContent = `${ac.messages} MSGS · AGE ${ac.seen}s`;
       document.getElementById("dos-sel-alt").textContent = ac.destination || "---";
-      document.getElementById("dos-qnh").textContent = ac.draught_m != null ? `${ac.draught_m} m` : "---";
+      document.getElementById("dos-qnh").textContent = draughtStr;
       document.getElementById("dos-modes").textContent = ac.nav_status || "---";
       document.getElementById("dos-adsb").textContent = `MMSI ${ac.mmsi} · ${ac.iso2}`;
       document.getElementById("dos-raw-hex").textContent = ac.last_hex || "---";
-      if (sparkEl) renderAltSparkline(sparkEl, [], state.metric);
+      if (sparkEl) renderAltSparkline(sparkEl, [], state.unitMode);
       return;
     }
 
@@ -324,25 +347,30 @@
     document.getElementById("dos-alt").textContent = ac.on_ground
       ? "ON GROUND"
       : alt != null
-      ? state.metric
-        ? `${Math.round(alt * 0.3048)} m`
-        : `${alt.toLocaleString()} ft`
+      ? `${Math.round(alt * u.altFactor).toLocaleString()} ${u.altUnit}`
       : "---";
+    const fmtAltVal = (v) => (v != null ? `${Math.round(v * u.altFactor)}${u.altUnit}` : "---");
     document.getElementById("dos-alt-src").textContent =
-      `BARO ${ac.alt_baro ?? "---"} · GNSS ${ac.alt_geom ?? "---"}`;
+      `BARO ${fmtAltVal(ac.alt_baro)} · GNSS ${fmtAltVal(ac.alt_geom)}`;
 
     const vr = ac.vert_rate;
-    document.getElementById("dos-vr").textContent =
-      vr != null ? (vr > 0 ? `+${vr}` : `${vr}`) : "---";
+    if (vrUnitEl) vrUnitEl.textContent = u.vrUnit;
+    if (vr != null) {
+      const vrConv = vr * u.vrFactor;
+      const vrStr = u.vrDecimals ? vrConv.toFixed(u.vrDecimals) : `${Math.round(vrConv)}`;
+      document.getElementById("dos-vr").textContent = vr > 0 ? `+${vrStr}` : `${vrStr}`;
+    } else {
+      document.getElementById("dos-vr").textContent = "---";
+    }
 
     document.getElementById("dos-spd").textContent =
       ac.speed != null
-        ? state.metric
-          ? `${Math.round(ac.speed * 1.852)} km/h`
-          : `${Math.round(ac.speed)} kt`
+        ? `${(u.speedUnit === "m/s" ? (ac.speed * u.speedFactor).toFixed(1) : Math.round(ac.speed * u.speedFactor))} ${u.speedUnit}`
         : "---";
     document.getElementById("dos-ias").textContent =
-      ac.airspeed_kt != null ? `${ac.airspeed_type || "AS"} ${Math.round(ac.airspeed_kt)} kt` : "GS VECTOR";
+      ac.airspeed_kt != null
+        ? `${ac.airspeed_type || "AS"} ${Math.round(ac.airspeed_kt * u.speedFactor)} ${u.speedUnit}`
+        : "GS VECTOR";
 
     const hdg = ac.track != null ? ac.track : ac.mag_heading;
     document.getElementById("dos-hdg").textContent =
@@ -350,9 +378,7 @@
 
     const rngTxt =
       ac.distance_nm != null
-        ? state.metric
-          ? `${(ac.distance_nm * 1.852).toFixed(1)} km`
-          : `${ac.distance_nm.toFixed(1)} NM`
+        ? `${(ac.distance_nm * u.distFactor).toFixed(1)} ${u.distUnit}`
         : "---";
     const brgTxt = ac.bearing_deg != null ? `${String(Math.round(ac.bearing_deg)).padStart(3, "0")}°` : "---";
     document.getElementById("dos-brg-rng").textContent = `${brgTxt} / ${rngTxt}`;
@@ -364,7 +390,7 @@
     document.getElementById("dos-msgs").textContent = `${ac.messages} MSGS · AGE ${ac.seen}s`;
 
     document.getElementById("dos-sel-alt").textContent =
-      ac.selected_alt_ft != null ? `${ac.selected_alt_ft} ft` : "---";
+      ac.selected_alt_ft != null ? `${Math.round(ac.selected_alt_ft * u.altFactor)} ${u.altUnit}` : "---";
     document.getElementById("dos-qnh").textContent =
       ac.qnh_hpa != null ? `${ac.qnh_hpa} hPa` : "---";
     const modes = [
@@ -380,7 +406,7 @@
       `VER ${ac.adsb_version ?? "-"} · NACp ${ac.nacp ?? "-"} · SIL ${ac.sil ?? "-"}`;
 
     document.getElementById("dos-raw-hex").textContent = ac.last_hex || "---";
-    renderAltSparkline(document.getElementById("alt-sparkline"), ac.alt_history, state.metric);
+    renderAltSparkline(document.getElementById("alt-sparkline"), ac.alt_history, state.unitMode);
   }
 
   function renderAll() {
@@ -400,10 +426,9 @@
       document.getElementById("kpi-tracks").textContent = `${acList.length} / ${posCount}`;
     }
     document.getElementById("kpi-rate").textContent = `${(snap.stats?.msg_rate ?? 0).toFixed(1)}/s`;
+    const u = units();
     const maxR = snap.stats?.max_range_nm ?? 0;
-    document.getElementById("kpi-range").textContent = state.metric
-      ? `${(maxR * 1.852).toFixed(1)} KM`
-      : `${maxR.toFixed(1)} NM`;
+    document.getElementById("kpi-range").textContent = `${(maxR * u.distFactor).toFixed(1)} ${u.distUnit.toUpperCase()}`;
     document.getElementById("kpi-noise").textContent = `${(snap.stats?.noise_floor_dbfs ?? -55).toFixed(1)} dB`;
 
     const sdrEl = document.getElementById("kpi-sdr");
@@ -566,13 +591,15 @@
     document.documentElement.setAttribute("data-theme", e.target.value);
   });
 
-  document.getElementById("btn-units").addEventListener("click", (e) => {
-    state.metric = !state.metric;
-    scope.metric = state.metric;
-    e.target.textContent = state.metric ? "KM / M" : "NM / FT";
-    updateRangeLabel(scope.rangeNm);
-    renderAll();
+  document.getElementById("btn-units").addEventListener("click", () => {
+    const nextIdx = (UNIT_ORDER.indexOf(state.unitMode) + 1) % UNIT_ORDER.length;
+    setUnitMode(UNIT_ORDER[nextIdx]);
   });
+
+  const dosUnitSel = document.getElementById("dos-unit-select");
+  if (dosUnitSel) {
+    dosUnitSel.addEventListener("change", (e) => setUnitMode(e.target.value));
+  }
 
   document.getElementById("btn-audio").addEventListener("click", (e) => {
     const on = audio.toggle();
