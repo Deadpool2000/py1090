@@ -96,7 +96,7 @@ sudo apt update
 sudo apt install -y git python3 python3-venv python3-pip rtl-sdr librtlsdr2
 ```
 
-### 2. Clone the Repository & Create a Virtual Environment
+### 2. Clone the Repository, Create a Virtual Environment & Install
 ```bash
 # Clone the repository and move into the project directory
 git clone https://github.com/Deadpool2000/py1090.git
@@ -105,7 +105,13 @@ cd py1090
 # Create and activate a Python virtual environment
 python3 -m venv .venv
 source .venv/bin/activate
+
+# Install Py1090 and required dependencies (rich, websockets, numpy)
+pip install --upgrade pip
+pip install -e ".[dsp]"
 ```
+
+> **Note:** Always activate your virtual environment (`source .venv/bin/activate`) before running `py1090` or `./py1090` in a new terminal (or run `.venv/bin/py1090 --web` directly).
 
 ### 3. Verify Installation & Hardware
 ```bash
