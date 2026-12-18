@@ -58,19 +58,16 @@ def decode_id13_squawk(id13: int) -> str:
 def encode_id13_squawk(squawk: str) -> int:
     """Encode 4-digit octal squawk string into 13-bit Mode-S ID13 field."""
     a, b, c, d = (int(ch, 8) for ch in squawk.strip().zfill(4)[:4])
+    bit_map = (
+        (a, 4, 7), (a, 2, 9), (a, 1, 11),
+        (b, 4, 1), (b, 2, 3), (b, 1, 5),
+        (c, 4, 8), (c, 2, 10), (c, 1, 12),
+        (d, 4, 0), (d, 2, 2), (d, 1, 4),
+    )
     id13 = 0
-    if a & 4: id13 |= 1 << 7
-    if a & 2: id13 |= 1 << 9
-    if a & 1: id13 |= 1 << 11
-    if b & 4: id13 |= 1 << 1
-    if b & 2: id13 |= 1 << 3
-    if b & 1: id13 |= 1 << 5
-    if c & 4: id13 |= 1 << 8
-    if c & 2: id13 |= 1 << 10
-    if c & 1: id13 |= 1 << 12
-    if d & 4: id13 |= 1 << 0
-    if d & 2: id13 |= 1 << 2
-    if d & 1: id13 |= 1 << 4
+    for digit, mask, shift in bit_map:
+        if digit & mask:
+            id13 |= 1 << shift
     return id13
 
 

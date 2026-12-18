@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint & Syntax
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Ruff
+        run: |
+          python -m pip install --upgrade pip
+          pip install "ruff>=0.4"
+
+      - name: Run Ruff lint
+        run: ruff check src tests
+
+      - name: Verify Python bytecode compilation
+        run: python -m compileall -q src tests
+
+      - name: Verify Web UI JavaScript syntax
+        run: |
+          if command -v node >/dev/null 2>&1; then
+            for f in src/py1090/web/js/*.js; do
+              node --check "$f"
+            done
+          fi
+
+  test:
+    name: Test (Python ${{ matrix.python-version }} · ${{ matrix.variant.label }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+        variant:
+          - extras: "dev"
+            label: "pure-python"
+          - extras: "dsp,dev"
+            label: "numpy-dsp"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install package & test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[${{ matrix.variant.extras }}]"
+
+      - name: Smoke test CLI entry point
+        run: py1090 --help
+
+      - name: Run test suite
+        run: pytest -v

@@ -5,11 +5,19 @@ Thank you for helping make **Py1090** a better open-source Mode-S / ADS-B receiv
 ## Development Setup
 
 1. Clone the repository and ensure Python 3.11+ is available.
-2. Run tests locally with:
+2. Create a virtual environment and install dev dependencies:
    ```bash
+   python3 -m venv .venv
+   source .venv/bin/activate
+   pip install -e ".[dsp,dev]"
+   ```
+3. Run lint and tests locally before opening a pull request:
+   ```bash
+   ruff check src tests
+   pytest -v
+   # or without pytest:
    PYTHONPATH=src python3 -m unittest discover -s tests -v
    ```
-   Or using `pytest` if installed.
 
 ## Guidelines
 

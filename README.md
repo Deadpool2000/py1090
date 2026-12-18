@@ -1,4 +1,4 @@
-# Py1090 — Open-Source Python ADS-B & AIS Radar Tracker (RTL-SDR)
+# Py1090 - Open-Source Python ADS-B & AIS Radar Tracker (RTL-SDR)
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11+-blue.svg)](https://www.python.org/)
