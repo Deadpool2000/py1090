@@ -68,7 +68,6 @@ def load_librtlsdr() -> ctypes.CDLL:
     c_int = ctypes.c_int
     c_uint32 = ctypes.c_uint32
     c_char_p = ctypes.c_char_p
-    c_ubyte_p = ctypes.POINTER(ctypes.c_ubyte)
 
     lib.rtlsdr_get_device_count.argtypes = []
     lib.rtlsdr_get_device_count.restype = c_uint32

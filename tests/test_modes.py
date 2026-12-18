@@ -78,6 +78,7 @@ class TestModeSDecoder(unittest.TestCase):
 
     def test_icao_country_and_n_number(self) -> None:
         country, iso, is_mil = lookup_icao_country("AE1472")
+        self.assertIn("United States", country)
         self.assertEqual(iso, "US")
         self.assertTrue(is_mil)
 

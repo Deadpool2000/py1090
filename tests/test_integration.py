@@ -118,6 +118,36 @@ class TestWebAndJsonIntegration(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(p_rx.is_file())
             self.assertEqual(json.loads(p_ac.read_text())["now"], 1700000000.0)
 
+    async def test_modern_websockets_process_request_adapter(self) -> None:
+        from dataclasses import dataclass
+        from unittest.mock import patch
+        from websockets.datastructures import Headers
+
+        @dataclass
+        class FakeRequest:
+            path: str
+            headers: Headers
+
+        @dataclass
+        class FakeResponse:
+            status_code: int
+            reason_phrase: str
+            headers: Headers
+            body: bytes
+
+        server = RadarWebServer(Config(), AircraftTracker())
+        req_ws = FakeRequest(path="/ws", headers=Headers([("Upgrade", "websocket")]))
+        req_health = FakeRequest(path="/api/health?x=1", headers=Headers())
+
+        with patch("py1090.net.web_server._WsResponse", FakeResponse):
+            ws_res = await server._process_http_request(object(), req_ws)
+            self.assertIsNone(ws_res)
+            http_res = await server._process_http_request(object(), req_health)
+            self.assertIsInstance(http_res, FakeResponse)
+            self.assertEqual(http_res.status_code, 200)
+            self.assertEqual(json.loads(http_res.body.decode("utf-8"))["status"], "ok")
+            self.assertIn("Content-Length", http_res.headers)
+
 
 if __name__ == "__main__":
     unittest.main()

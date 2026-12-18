@@ -13,6 +13,11 @@ from urllib.parse import parse_qs
 import websockets
 from websockets.datastructures import Headers
 
+try:
+    from websockets.http11 import Response as _WsResponse
+except ImportError:  # websockets < 13.0 legacy server
+    _WsResponse = None  # type: ignore[misc,assignment]
+
 from .. import __version__
 from ..config import Config
 from ..core.tracker import AircraftTracker
@@ -147,7 +152,29 @@ class RadarWebServer:
             await asyncio.sleep(0.5)
             await self._push_now()
 
-    async def _process_http_request(
+    async def _process_http_request(self, arg1: Any, arg2: Any) -> Any:
+        """Handle HTTP requests across both websockets <13 (path, headers) and >=13 (conn, request)."""
+        if isinstance(arg1, str):
+            path = arg1
+            request_headers = arg2
+            modern = False
+        else:
+            path = getattr(arg2, "path", "/")
+            request_headers = getattr(arg2, "headers", Headers())
+            modern = True
+
+        result = await self._route_http_request(path, request_headers)
+        if result is None:
+            return None
+        if modern and _WsResponse is not None:
+            status, hdrs, body = result
+            resp_headers = Headers(hdrs)
+            if "Content-Length" not in resp_headers:
+                resp_headers["Content-Length"] = str(len(body))
+            return _WsResponse(int(status), status.phrase, resp_headers, body)
+        return result
+
+    async def _route_http_request(
         self,
         path: str,
         request_headers: Headers,
