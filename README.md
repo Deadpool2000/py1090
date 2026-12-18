@@ -88,10 +88,37 @@ Network Feeds (AVR / Beast / !AIVDM) ─▶ Mode-S & AIS Decoders (CRC-24 / CRC-
 
 ---
 
+## Installation
+
+### 1. System Dependencies (Debian / Ubuntu / Raspberry Pi OS)
+```bash
+sudo apt update
+sudo apt install -y git python3 python3-venv python3-pip rtl-sdr librtlsdr2
+```
+
+### 2. Clone the Repository & Create a Virtual Environment
+```bash
+# Clone the repository and move into the project directory
+git clone https://github.com/Deadpool2000/py1090.git
+cd py1090
+
+# Create and activate a Python virtual environment
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+### 3. Verify Installation & Hardware
+```bash
+py1090 --help
+py1090 --device-status
+```
+
+---
+
 ## Quick Start
 
 ### 1. Run Directly with an RTL-SDR Dongle (No `--lat`/`--lon` Required)
-Ensure `librtlsdr` / `rtl-sdr` is installed on Linux (`sudo apt install rtl-sdr librtlsdr2`) and run from the repository root using `./py1090`:
+With your `.venv` activated (or using `./py1090` directly from the repository root):
 
 ```bash
 # Start the Military Radar Web UI (switch ✈ AIR / ⛴ SEA / ◈ BOTH right inside the Web UI)
@@ -126,12 +153,6 @@ Ensure `librtlsdr` / `rtl-sdr` is installed on Linux (`sudo apt install rtl-sdr 
 - **Terminal TUI (`--interactive`)**: `0.12 s` refresh poll (`6 FPS` Rich Live display) + instant keystroke switching
 - **Military Radar Web UI (`/ws`)**: `0.5 s` (`2 Hz`) WebSocket snapshot push + `60 FPS` Canvas rendering + `GET /api/device` live health
 - **Static JSON (`--write-json`)**: `1.0 s` default (configurable via `--write-json-every`)
-
-### 4. Installation (Optional Editable Install)
-```bash
-pip install -e ".[dsp,dev]"
-py1090 --help
-```
 
 ---
 
